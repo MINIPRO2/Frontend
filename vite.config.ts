@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// Configuración Vite para StudyRoom Frontend (Sprint 1)
+// Configuración Vite para StudyRoom Frontend
 export default defineConfig({
   plugins: [react()],
   server: {

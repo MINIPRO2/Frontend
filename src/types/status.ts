@@ -1,16 +1,15 @@
-export interface Sprint0FirestoreData {
+export interface FirestoreStatusData {
   id: string;
   appName: string;
-  sprint: string;
   message: string;
   accessibilityTarget: string;
   activeRoomsCount: number;
   updatedAt: string;
 }
 
-export interface Sprint0StatusResponse {
+export interface FirestoreStatusResponse {
   ok: boolean;
   source?: string;
-  data?: Sprint0FirestoreData;
+  data?: FirestoreStatusData;
   error?: string;
 }

@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap");
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -58,24 +56,18 @@
 }
 
 @layer utilities {
-  .button-focus {
-    outline: none;
-  }
-
-  .button-focus:focus-visible {
-    box-shadow:
-      0 0 0 3px #fffdfc,
-      0 0 0 5px #dc504b;
-  }
-
+  .app-focus,
+  .button-focus,
   .login-focus {
     outline: none;
   }
 
+  .app-focus:focus-visible,
+  .button-focus:focus-visible,
   .login-focus:focus-visible {
     box-shadow:
       0 0 0 2px #fffdfc,
-      0 0 0 4px #60a5fa;
+      0 0 0 4px #6366f1;
   }
 
   /* The original dark layout used white for prominent copy. In the light

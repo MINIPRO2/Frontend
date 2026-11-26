@@ -41,10 +41,12 @@ Permitir que los estudiantes puedan registrarse (de forma manual con correo/cont
 | :--- | :--- | :--- | :--- |
 | `GET /api/users/check-username` | Pública | Valida formato (3–20 caracteres) y consulta en Firestore si el `username` está disponible. | `200`, `400`, `500` |
 | `GET /api/users/me` | `Bearer Token` (`verifyAuthToken`) | Obtiene el perfil del usuario autenticado desde `users/{uid}` en Firestore. | `200`, `401`, `404` |
-| `POST /api/users/register` | `Bearer Token` (`verifyAuthToken`) | Crea el perfil manual (`firstName`, `lastName`, `username`, `avatar`, `email`) con transacción atómica de unicidad de `username`. | `201`, `400`, `401` |
-| `POST /api/users/google-sync` | `Bearer Token` (`verifyAuthToken`) | Sincroniza la cuenta de Google en Firestore y devuelve `requiresUsername: true` si aún no tiene `username`. | `200`, `401` |
-| `PUT /api/users/username` | `Bearer Token` (`verifyAuthToken`) | Asigna el `username` único obligatorio mediante transacción en Firestore (`usernames/{usernameLower}`). | `200`, `400`, `401` |
-| `PUT /api/users/profile` | `Bearer Token` (`verifyAuthToken`) | Actualiza nombres, apellidos, avatar y `username` único validado en servidor. | `200`, `400`, `401` |
+| `POST /api/users/register` | `Bearer Token` (`verifyAuthToken`) | Crea el perfil manual (`firstName`, `lastName`, `username`, `avatar`, `email`) con transacción atómica de unicidad de `username` y `email`. | `201`, `400`, `401`, `409` |
+| `POST /api/users/google-sync` | `Bearer Token` (`verifyAuthToken`) | Sincroniza la cuenta de Google en Firestore verificando el ID Token de Firebase y devuelve `requiresUsername: true` si aún no tiene `username`. | `200`, `401` |
+| `PUT /api/users/username` | `Bearer Token` (`verifyAuthToken`) | Asigna el `username` único obligatorio mediante transacción en Firestore (`usernames/{usernameLower}`). | `200`, `400`, `401`, `409` |
+| `PUT /api/users/profile` | `Bearer Token` (`verifyAuthToken`) | Actualiza nombres, apellidos, avatar y `username` único validado en servidor. | `200`, `400`, `401`, `409` |
+| `POST /api/users/auth/register` | Pública (respaldo) | Crea usuario en Firebase Auth + Firestore con contraseña derivada mediante `scrypt` y emite token firmado. | `201`, `400`, `409` |
+| `POST /api/users/auth/login` | Pública (respaldo) | Valida correo y contraseña contra Firestore (`scrypt` + `timingSafeEqual`) y emite token firmado. | `200`, `400`, `401` |
 
 ---
 
@@ -52,10 +54,22 @@ Permitir que los estudiantes puedan registrarse (de forma manual con correo/cont
 
 | ID Caso | Historia | Escenario (Dado / Cuando / Entonces) | Tipo | Resultado Esperado |
 | :--- | :--- | :--- | :--- | :--- |
-| **CP-S1-01** | `US-01` | **Dado** un estudiante nuevo en registro manual, **Cuando** completa nombres, apellidos, `username` disponible, avatar, correo y contraseña válida, **Entonces** se crea su cuenta en Firebase Auth y Firestore y entra a `/dashboard`. | Camino ideal | Cuenta creada (`201`) e ingreso automático al Panel. |
-| **CP-S1-02** | `US-01` / `TS-01` | **Dado** el formulario de registro manual, **Cuando** ingresa un `username` que ya existe en Firestore o un correo ya registrado, **Entonces** el servidor rechaza el duplicado y se muestra el mensaje claro junto al campo sin borrar los demás datos. | Caso de error | Mensaje *«Este nombre de usuario ya está ocupado»* junto al campo conservando lo escrito. |
-| **CP-S1-03** | `US-01` | **Dado** el formulario de registro manual, **Cuando** deja campos obligatorios vacíos, escribe un correo mal formado o una contraseña débil (< 6 caracteres), **Entonces** muestra el mensaje explicando cómo corregirlo junto al campo. | Caso de error | Validación accesible (`aria-invalid="true"`) junto a cada campo. |
+| **CP-S1-01** | `US-01` | **Dado** un estudiante nuevo en registro manual, **Cuando** completa nombres, apellidos, `username` disponible, avatar, correo y contraseña válida ($\ge 8$ caracteres con letras y números), **Entonces** se crea su cuenta en Firebase Auth y Firestore y entra a `/dashboard`. | Camino ideal | Cuenta creada (`201`) e ingreso automático al Panel. |
+| **CP-S1-02** | `US-01` / `TS-01` | **Dado** el formulario de registro manual, **Cuando** ingresa un `username` que ya existe en Firestore o un correo ya registrado, **Entonces** el servidor rechaza el duplicado (`409 Conflict`) y se muestra el mensaje claro junto al campo sin borrar los demás datos. | Caso de error | Mensaje *«Este nombre de usuario ya está ocupado»* junto al campo conservando lo escrito. |
+| **CP-S1-03** | `US-01` | **Dado** el formulario de registro manual, **Cuando** deja campos obligatorios vacíos, escribe un correo mal formado o una contraseña débil ($< 8$ caracteres o sin combinar letras y números), **Entonces** muestra el mensaje explicando cómo corregirlo junto al campo. | Caso de error | Validación accesible (`aria-invalid="true"`) junto a cada campo. |
 | **CP-S1-04** | `US-02` | **Dado** un estudiante que ingresa con Google por primera vez, **Cuando** finaliza la ventana de Google, **Entonces** es llevado obligatoriamente a elegir su `username` antes de poder ver `/dashboard`. | Camino ideal + bloqueo | No puede saltar `/completar-username` hasta guardar un `username` único. |
 | **CP-S1-05** | `US-03` | **Dado** un usuario registrado, **Cuando** inicia sesión con correo y contraseña incorrectos, **Entonces** visualiza *«Correo o contraseña incorrectos»*. | Caso de error | Alerta clara sin códigos técnicos de Firebase. |
 | **CP-S1-06** | `US-03` / `TS-01` | **Dado** un usuario en `/dashboard`, **Cuando** pulsa **«Cerrar sesión»** o intenta abrir `/dashboard` sin sesión activa, **Entonces** es redirigido a `/login` y la API responde `401` ante peticiones sin token. | Seguridad | Rutas privadas protegidas en cliente y con `401` en API. |
 | **CP-S1-07** | `S1-C12` (Regresión) | **Dado** un usuario autenticado, **Cuando** navega a **Estado Firestore** (`/firestore`), **Entonces** visualiza en tiempo real el estado de conexión con Cloud Firestore (`GET /api/sprint0/status`). | Regresión Sprint 0 | Base técnica del Sprint 0 funcionando al 100 %. |
+
+---
+
+## 5. Evidencias de Despliegue, Accesibilidad y GitHub (`S1-C09`, `S1-C10`, `S1-C11`, `S1-C12`)
+
+- **Frontend Publicado (Vercel):** https://studyroomintegrador.vercel.app
+- **Backend API y Swagger (Render):** https://studyroom-backend-api.onrender.com/api-docs
+- **Repositorio Frontend:** https://github.com/MINIPRO2/Frontend
+- **Repositorio Backend:** https://github.com/MINIPRO2/Backend
+- **Tablero del Sprint 1:** `[PEGAR AQUÍ ENLACE AL TABLERO]`
+- **Ramas y Pull Requests del Sprint 1 (`S1-C11`):** `[PEGAR AQUÍ ENLACES A PRs DE TS-01, US-01, US-02, US-03]`
+- **Auditoría Lighthouse Accessibility ($\ge 90$) y Prueba con Teclado/NVDA (`S1-C09`):** `[PEGAR AQUÍ CAPTURA DE LIGHTHOUSE Y EVIDENCIA NVDA]`
