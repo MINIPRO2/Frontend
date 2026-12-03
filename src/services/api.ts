@@ -1,5 +1,10 @@
 import { FirestoreStatusResponse } from '../types/status';
-import { ApiUserResponse, UsernameCheckResponse } from '../types/auth';
+import {
+  ApiDeleteAccountResponse,
+  ApiUserResponse,
+  UsernameCheckResponse,
+} from '../types/auth';
+import { ApiRoomResponse, ApiRoomsListResponse } from '../types/room';
 
 const PRODUCTION_RENDER_API_URL = 'https://studyroom-backend-api.onrender.com';
 
@@ -26,13 +31,23 @@ export const API_BASE_URL = resolveApiBaseUrl();
 
 export class ApiFieldError extends Error {
   public readonly field?: string;
+  public readonly fields?: Record<string, string>;
+  public readonly code?: string;
   public readonly status: number;
 
-  constructor(message: string, status: number, field?: string) {
+  constructor(
+    message: string,
+    status: number,
+    field?: string,
+    fields?: Record<string, string>,
+    code?: string
+  ) {
     super(message);
     this.name = 'ApiFieldError';
     this.status = status;
     this.field = field;
+    this.fields = fields;
+    this.code = code;
   }
 }
 
@@ -287,12 +302,13 @@ export async function updateUserProfileApi(
     firstName: string;
     lastName: string;
     username: string;
+    email: string;
     avatar?: string;
   }
 ): Promise<ApiUserResponse> {
   const cleanedUsername = validateUsernameFormat(input.username);
 
-  const response = await fetchWithTimeout(`${API_BASE_URL}/api/users/profile`, {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/api/users/me`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -300,8 +316,11 @@ export async function updateUserProfileApi(
       Authorization: `Bearer ${idToken}`,
     },
     body: JSON.stringify({
-      ...input,
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
       username: cleanedUsername,
+      email: input.email.trim().toLowerCase(),
+      avatar: input.avatar?.trim() || '',
     }),
   });
 
@@ -311,7 +330,121 @@ export async function updateUserProfileApi(
     throw new ApiFieldError(
       payload.error || 'No fue posible actualizar tu perfil.',
       response.status,
-      payload.field
+      payload.field,
+      payload.fields
+    );
+  }
+
+  return payload;
+}
+
+export async function deleteCurrentUserAccountApi(
+  idToken: string
+): Promise<ApiDeleteAccountResponse> {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/api/users/me`, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  const payload = await parseJsonResponse<ApiDeleteAccountResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error ||
+        'No fue posible eliminar tu cuenta en este momento. Inténtalo de nuevo.',
+      response.status,
+      undefined,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function fetchMyRoomsApi(
+  idToken: string
+): Promise<ApiRoomsListResponse> {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/api/rooms`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  const payload = await parseJsonResponse<ApiRoomsListResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No se pudieron cargar tus salas de estudio.',
+      response.status,
+      undefined,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function createRoomApi(
+  idToken: string,
+  input: { name: string }
+): Promise<ApiRoomResponse> {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/api/rooms`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ name: input.name.trim() }),
+  });
+
+  const payload = await parseJsonResponse<ApiRoomResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No fue posible crear la sala de estudio.',
+      response.status,
+      payload.field,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function fetchRoomByIdApi(
+  idToken: string,
+  roomId: string
+): Promise<ApiRoomResponse> {
+  const encodedId = encodeURIComponent(roomId.trim());
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/rooms/${encodedId}`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  const payload = await parseJsonResponse<ApiRoomResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No pudimos cargar la información de esta sala.',
+      response.status,
+      payload.field,
+      undefined,
+      payload.code
     );
   }
 

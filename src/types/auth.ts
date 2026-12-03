@@ -16,11 +16,25 @@ export interface ApiUserResponse {
   ok: boolean;
   message?: string;
   token?: string;
+  code?: string;
   requiresUsername?: boolean;
   requiresRegistration?: boolean;
   field?: string;
+  fields?: Record<string, string>;
   error?: string;
   data?: UserProfile;
+}
+
+export interface ApiDeleteAccountResponse {
+  ok: boolean;
+  message?: string;
+  code?: string;
+  error?: string;
+  summary?: {
+    usernameReleased: string | null;
+    deletedRoomsCount: number;
+    anonymizedMessagesCount: number;
+  };
 }
 
 export interface UsernameCheckResponse {
