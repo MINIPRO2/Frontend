@@ -39,3 +39,4 @@ Interfaz web colaborativa construida con **React 18 + TypeScript + Vite + Tailwi
 3. Añadir las variables de entorno:
    - `VITE_API_URL`: URL pública del servicio `backend-api` en Render (ej. `https://studyroom-backend-api.onrender.com`).
    - `VITE_REALTIME_URL`: URL pública del servicio `backend-realtime` en Render.
+
