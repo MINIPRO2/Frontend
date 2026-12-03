@@ -50,10 +50,14 @@ type FieldErrors = {
 
 export function AuthPage({
   initialMode,
+  externalNotice = "",
+  onDismissExternalNotice,
   navigateTo,
   onAuthenticated,
 }: {
   initialMode: "login" | "register";
+  externalNotice?: string;
+  onDismissExternalNotice?: () => void;
   navigateTo: (path: string) => void;
   onAuthenticated: (
     profile: UserProfile,
@@ -173,6 +177,7 @@ export function AuthPage({
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault();
     setNotice("");
+    onDismissExternalNotice?.();
     setInvalidCredentials(false);
 
     if (!validateClientFields()) {
@@ -372,6 +377,7 @@ export function AuthPage({
     const popupPromise = signInWithPopup(fbAuth, googleProvider);
     setFieldErrors({});
     setInvalidCredentials(false);
+    onDismissExternalNotice?.();
     setNotice("Conectando con tu cuenta de Google...");
     setLoading(true);
 
@@ -435,6 +441,7 @@ export function AuthPage({
     setFieldErrors({});
     setInvalidCredentials(false);
     setNotice("");
+    onDismissExternalNotice?.();
     setUsernameAvailableMsg("");
     navigateTo(nextMode === "register" ? "/register" : "/login");
   };
@@ -462,6 +469,16 @@ export function AuthPage({
             : "Regístrate con tu correo o Google"}
         </p>
       </div>
+
+      {externalNotice && (
+        <Alert
+          variant="success"
+          onDismiss={onDismissExternalNotice}
+          className="mb-5"
+        >
+          {externalNotice}
+        </Alert>
+      )}
 
       <Button
         variant="secondary"

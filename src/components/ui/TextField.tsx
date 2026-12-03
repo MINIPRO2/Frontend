@@ -14,6 +14,7 @@ export interface TextFieldProps
   isInvalid?: boolean;
   statusMessage?: React.ReactNode;
   containerClassName?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
 }
 
 export function TextField({
@@ -27,6 +28,7 @@ export function TextField({
   isInvalid,
   statusMessage,
   containerClassName = "",
+  inputRef,
   className = "",
   ...inputProps
 }: TextFieldProps) {
@@ -59,6 +61,7 @@ export function TextField({
           </span>
         )}
         <input
+          ref={inputRef}
           id={id}
           aria-invalid={invalid}
           aria-describedby={ariaDescribedBy}

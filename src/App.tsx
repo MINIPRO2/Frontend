@@ -6,12 +6,15 @@ import {
   onAuthStateChanged,
 } from "./services/firebase";
 import { UserProfile } from "./types/auth";
+import { Room } from "./types/room";
 import { isFirestoreAdmin } from "./utils/owner";
 import { AuthPage } from "./pages/AuthPage";
 import { CompleteUsernamePage } from "./pages/CompleteUsernamePage";
 import { DashboardPage, SessionSyncStatus } from "./pages/DashboardPage";
 import { FirestoreStatusPage } from "./pages/FirestoreStatusPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { ProfilePage } from "./pages/ProfilePage";
+import { RoomPage } from "./pages/RoomPage";
 
 const SESSION_STORAGE_TOKEN_KEY = "studyroom_auth_token";
 const SESSION_STORAGE_USER_KEY = "studyroom_auth_user";
@@ -25,7 +28,25 @@ function normalizePath(pathname: string): string {
   if (clean === "/panel") return "/dashboard";
   if (clean === "/ingreso") return "/login";
   if (clean === "/registro") return "/register";
+  if (clean === "/profile" || clean === "/mi-perfil") return "/perfil";
+  if (clean.startsWith("/sala/")) {
+    return `/salas/${clean.slice("/sala/".length)}`;
+  }
+  if (clean.startsWith("/rooms/")) {
+    return `/salas/${clean.slice("/rooms/".length)}`;
+  }
   return clean;
+}
+
+function extractRoomIdFromPath(pathname: string): string | null {
+  const match = pathname.match(/^\/salas\/([^/]+)$/);
+  if (!match) return null;
+  try {
+    const decoded = decodeURIComponent(match[1]).trim();
+    return decoded || null;
+  } catch {
+    return match[1].trim() || null;
+  }
 }
 
 export function App() {
@@ -47,6 +68,8 @@ export function App() {
     useState<SessionSyncStatus>("idle");
   const [sessionError, setSessionError] = useState("");
   const [flashMessage, setFlashMessage] = useState("");
+  const [authFarewellMessage, setAuthFarewellMessage] = useState("");
+  const [activeRoomPreview, setActiveRoomPreview] = useState<Room | null>(null);
 
   const navigateTo = useCallback(
     (path: string, options?: { replace?: boolean }) => {
@@ -69,6 +92,7 @@ export function App() {
       setCurrentUser(profile);
       setSessionStatus("success");
       setSessionError("");
+      setAuthFarewellMessage("");
       if (nextFlash) {
         setFlashMessage(nextFlash);
       }
@@ -77,11 +101,16 @@ export function App() {
   );
 
   const handleProfileUpdated = useCallback(
-    (profile: UserProfile, nextFlash?: string) => {
+    (profile: UserProfile, nextFlash?: string, refreshedToken?: string) => {
       localStorage.setItem(SESSION_STORAGE_USER_KEY, JSON.stringify(profile));
+      if (refreshedToken) {
+        localStorage.setItem(SESSION_STORAGE_TOKEN_KEY, refreshedToken);
+        setAuthToken(refreshedToken);
+      }
       setCurrentUser(profile);
       setSessionStatus("success");
       setSessionError("");
+      setAuthFarewellMessage("");
       if (nextFlash) {
         setFlashMessage(nextFlash);
       }
@@ -105,6 +134,33 @@ export function App() {
     setSessionStatus("idle");
     setSessionError("");
     setFlashMessage("");
+    navigateTo("/login", { replace: true });
+  }, [navigateTo]);
+
+  const handleAccountDeleted = useCallback(async () => {
+    const fbAuth = getFirebaseClientAuth();
+    if (fbAuth) {
+      try {
+        await firebaseSignOut(fbAuth);
+      } catch {
+        // Continúa con limpieza total del cliente
+      }
+    }
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch {
+      localStorage.removeItem(SESSION_STORAGE_TOKEN_KEY);
+      localStorage.removeItem(SESSION_STORAGE_USER_KEY);
+    }
+    setAuthToken(null);
+    setCurrentUser(null);
+    setSessionStatus("idle");
+    setSessionError("");
+    setFlashMessage("");
+    setAuthFarewellMessage(
+      "Tu cuenta ha sido eliminada correctamente. ¡Hasta pronto!"
+    );
     navigateTo("/login", { replace: true });
   }, [navigateTo]);
 
@@ -200,12 +256,15 @@ export function App() {
     currentUser && (currentUser.requiresUsername || !currentUser.username)
   );
   const canSeeFirestore = isFirestoreAdmin(currentUser);
+  const activeRoomId = extractRoomIdFromPath(currentPath);
 
   useEffect(() => {
     const isPrivateRoute =
       currentPath === "/dashboard" ||
+      currentPath === "/perfil" ||
       currentPath === "/firestore" ||
-      currentPath === "/completar-username";
+      currentPath === "/completar-username" ||
+      Boolean(activeRoomId);
 
     if (!isAuthenticated) {
       if (isPrivateRoute) {
@@ -238,6 +297,7 @@ export function App() {
     isAuthenticated,
     needsUsername,
     canSeeFirestore,
+    activeRoomId,
     navigateTo,
   ]);
 
@@ -250,12 +310,16 @@ export function App() {
       document.title = "Elegir nombre de usuario | StudyRoom";
     } else if (currentPath === "/dashboard") {
       document.title = "Panel de estudio | StudyRoom";
+    } else if (currentPath === "/perfil") {
+      document.title = "Mi Perfil | StudyRoom";
+    } else if (activeRoomId) {
+      document.title = "Sala de estudio | StudyRoom";
     } else if (currentPath === "/firestore") {
       document.title = "Estado Firestore | StudyRoom";
     } else {
       document.title = "Página no encontrada (404) | StudyRoom";
     }
-  }, [currentPath]);
+  }, [currentPath, activeRoomId]);
 
   const handleSkipToContent = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
@@ -269,7 +333,9 @@ export function App() {
     currentPath === "/register" ||
     currentPath === "/completar-username" ||
     currentPath === "/dashboard" ||
-    currentPath === "/firestore";
+    currentPath === "/perfil" ||
+    currentPath === "/firestore" ||
+    Boolean(activeRoomId);
 
   return (
     <>
@@ -287,6 +353,8 @@ export function App() {
         !isAuthenticated && (
           <AuthPage
             initialMode={currentPath === "/register" ? "register" : "login"}
+            externalNotice={authFarewellMessage}
+            onDismissExternalNotice={() => setAuthFarewellMessage("")}
             navigateTo={navigateTo}
             onAuthenticated={handleAuthenticated}
           />
@@ -311,11 +379,51 @@ export function App() {
         !needsUsername && (
           <DashboardPage
             user={currentUser}
+            token={authToken}
             sessionStatus={sessionStatus}
             sessionError={sessionError}
             flashMessage={flashMessage}
             onDismissFlash={() => setFlashMessage("")}
             onRetrySession={() => syncCurrentUserProfile(authToken)}
+            onSessionExpired={handleLogout}
+            onEnterRoom={(room) => {
+              setActiveRoomPreview(room);
+              navigateTo(`/salas/${encodeURIComponent(room.id)}`);
+            }}
+            navigateTo={navigateTo}
+            onLogout={handleLogout}
+          />
+        )}
+
+      {activeRoomId &&
+        currentUser &&
+        authToken &&
+        !needsUsername && (
+          <RoomPage
+            roomId={activeRoomId}
+            initialRoom={
+              activeRoomPreview && activeRoomPreview.id === activeRoomId
+                ? activeRoomPreview
+                : null
+            }
+            user={currentUser}
+            token={authToken}
+            onSessionExpired={handleLogout}
+            navigateTo={navigateTo}
+            onLogout={handleLogout}
+          />
+        )}
+
+      {currentPath === "/perfil" &&
+        currentUser &&
+        authToken &&
+        !needsUsername && (
+          <ProfilePage
+            user={currentUser}
+            token={authToken}
+            onProfileUpdated={handleProfileUpdated}
+            onAccountDeleted={handleAccountDeleted}
+            onSessionExpired={handleLogout}
             navigateTo={navigateTo}
             onLogout={handleLogout}
           />

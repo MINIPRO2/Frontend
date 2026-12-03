@@ -10,13 +10,14 @@ export function PostLoginHeader({
   navigateTo,
   onLogout,
 }: {
-  currentPath: "/dashboard" | "/firestore";
+  currentPath: "/dashboard" | "/perfil" | "/firestore" | "/salas";
   user: UserProfile;
   navigateTo: (path: string) => void;
   onLogout: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const canSeeFirestore = isFirestoreAdmin(user);
 
   useEffect(() => {
@@ -26,7 +27,16 @@ export function PostLoginHeader({
       }
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen((wasOpen) => {
+          if (wasOpen) {
+            window.requestAnimationFrame(() => {
+              menuTriggerRef.current?.focus();
+            });
+          }
+          return false;
+        });
+      }
     };
     document.addEventListener("mousedown", closeMenu);
     document.addEventListener("keydown", onKey);
@@ -56,36 +66,47 @@ export function PostLoginHeader({
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-500 text-white shadow-lg shadow-indigo-500/25">
             <Icon name="book" size={20} />
           </span>
-          <span
-            className={`text-lg font-extrabold tracking-tight text-white ${
-              canSeeFirestore ? "hidden min-[420px]:inline" : "inline"
-            }`}
-          >
+          <span className="hidden text-lg font-extrabold tracking-tight text-white min-[420px]:inline">
             StudyRoom
           </span>
         </a>
 
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          {canSeeFirestore && (
-            <nav
-              aria-label="Navegación privada"
-              className="flex items-center gap-1 sm:gap-1.5"
+          <nav
+            aria-label="Navegación privada"
+            className="flex items-center gap-1 sm:gap-1.5"
+          >
+            <a
+              href="/dashboard"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateTo("/dashboard");
+              }}
+              aria-current={currentPath === "/dashboard" ? "page" : undefined}
+              className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
+                currentPath === "/dashboard"
+                  ? "bg-indigo-500 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
             >
-              <a
-                href="/dashboard"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigateTo("/dashboard");
-                }}
-                aria-current={currentPath === "/dashboard" ? "page" : undefined}
-                className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
-                  currentPath === "/dashboard"
-                    ? "bg-indigo-500 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                Panel
-              </a>
+              Panel
+            </a>
+            <a
+              href="/perfil"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateTo("/perfil");
+              }}
+              aria-current={currentPath === "/perfil" ? "page" : undefined}
+              className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
+                currentPath === "/perfil"
+                  ? "bg-indigo-500 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              Mi Perfil
+            </a>
+            {canSeeFirestore && (
               <a
                 href="/firestore"
                 onClick={(e) => {
@@ -101,8 +122,8 @@ export function PostLoginHeader({
               >
                 <span className="hidden sm:inline">Estado </span>Firestore
               </a>
-            </nav>
-          )}
+            )}
+          </nav>
 
           <p className="hidden text-sm text-slate-400 md:block">
             ¡Hola,{" "}
@@ -114,6 +135,7 @@ export function PostLoginHeader({
 
           <div className="relative shrink-0" ref={menuRef}>
             <button
+              ref={menuTriggerRef}
               type="button"
               onClick={() => setMenuOpen((open) => !open)}
               className="app-focus flex items-center gap-1.5 rounded-xl p-1 transition hover:bg-slate-800 sm:gap-2"
@@ -145,6 +167,17 @@ export function PostLoginHeader({
                   )}
                   <p className="truncate text-xs text-slate-400">{user.email}</p>
                 </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigateTo("/perfil");
+                  }}
+                  className="app-focus mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+                >
+                  <Icon name="user" size={17} /> Mi Perfil
+                </button>
                 <button
                   type="button"
                   role="menuitem"

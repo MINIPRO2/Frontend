@@ -65,9 +65,9 @@
   .app-focus:focus-visible,
   .button-focus:focus-visible,
   .login-focus:focus-visible {
-    box-shadow:
-      0 0 0 2px #fffdfc,
-      0 0 0 4px #6366f1;
+    outline: 3px solid #facc15;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #2d1d1b;
   }
 
   /* The original dark layout used white for prominent copy. In the light
@@ -78,7 +78,9 @@
 
   .bg-indigo-500.text-white,
   .bg-emerald-500.text-white,
-  .bg-gradient-to-br.text-white {
+  .bg-gradient-to-br.text-white,
+  .btn-danger-solid,
+  .btn-danger-solid.text-white {
     color: #fff;
   }
 }
