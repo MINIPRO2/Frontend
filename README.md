@@ -39,3 +39,9 @@ Interfaz web colaborativa construida con **React 18 + TypeScript + Vite + Tailwi
 3. Añadir las variables de entorno:
    - `VITE_API_URL`: URL pública del servicio `backend-api` en Render (ej. `https://studyroom-backend-api.onrender.com`).
    - `VITE_REALTIME_URL`: URL pública del servicio `backend-realtime` en Render.
+
+## Incremento Sprint 2 — Gestión de Perfil y Salas (US-04, US-05, US-06)
+
+- **Perfil de usuario (`/perfil`):** Visualización y edición de datos personales (`US-04`) y eliminación de cuenta mediante modal de confirmación accesible con cierre por `Esc` y retorno de foco (`US-05`).
+- **Panel de salas (`/dashboard`):** Listado de salas propias, creación de nuevas salas con ID único y botón «Copiar ID» con confirmación accesible mediante `aria-live="polite"` (`US-06`).
+- **Estados de interfaz:** Implementados los estados de vacío, cargando, error y éxito cumpliendo criterios WCAG 2.2 AA.
