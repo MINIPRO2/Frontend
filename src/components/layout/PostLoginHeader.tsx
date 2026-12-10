@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { UserProfile } from "../../types/auth";
 import { isFirestoreAdmin } from "../../utils/owner";
 import { AvatarBadgeContent } from "../ui/AvatarBadge";
@@ -9,11 +9,13 @@ export function PostLoginHeader({
   user,
   navigateTo,
   onLogout,
+  sessionSlot,
 }: {
   currentPath: "/dashboard" | "/perfil" | "/firestore" | "/salas";
   user: UserProfile;
   navigateTo: (path: string) => void;
   onLogout: () => void;
+  sessionSlot?: React.ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -52,29 +54,29 @@ export function PostLoginHeader({
     "SM";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-xl">
-      <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
-        <a
-          href="/dashboard"
-          onClick={(e) => {
-            e.preventDefault();
-            navigateTo("/dashboard");
-          }}
-          className="app-focus flex shrink-0 items-center gap-2.5 rounded-lg sm:gap-3"
-          aria-label="StudyRoom, ir al panel principal"
-        >
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-indigo-500 text-white shadow-lg shadow-indigo-500/25">
-            <Icon name="book" size={20} />
-          </span>
-          <span className="hidden text-lg font-extrabold tracking-tight text-white min-[420px]:inline">
-            StudyRoom
-          </span>
-        </a>
+    <header className="sticky top-0 z-30 border-b border-[#EFE5DE] bg-[#FFFDFB]/95 backdrop-blur-xl">
+      <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <a
+            href="/dashboard"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo("/dashboard");
+            }}
+            className="app-focus flex shrink-0 items-center gap-2.5 rounded-lg"
+            aria-label="StudyRoom, ir al panel principal"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#D32F2F] text-[#ffffff] shadow-sm shadow-[#D32F2F]/25">
+              <Icon name="book" size={19} />
+            </span>
+            <span className="hidden text-lg font-extrabold tracking-tight text-[#2D1D1B] min-[420px]:inline">
+              StudyRoom
+            </span>
+          </a>
 
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <nav
             aria-label="Navegación privada"
-            className="flex items-center gap-1 sm:gap-1.5"
+            className="flex items-center gap-1 sm:ml-2 sm:gap-1.5"
           >
             <a
               href="/dashboard"
@@ -83,13 +85,17 @@ export function PostLoginHeader({
                 navigateTo("/dashboard");
               }}
               aria-current={currentPath === "/dashboard" ? "page" : undefined}
-              className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
+              className={`app-focus inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition sm:px-3 ${
                 currentPath === "/dashboard"
-                  ? "bg-indigo-500 text-white shadow-sm"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  ? "bg-[#D32F2F] text-[#ffffff] shadow-sm"
+                  : "border border-[#ECE2DA] bg-[#FAF6F2] text-[#402B29] hover:border-[#D9C6B8] hover:bg-white hover:text-[#2D1D1B]"
               }`}
             >
-              Panel
+              <Icon name="grid" size={14} className="hidden sm:inline" />
+              <span>
+                <span className="hidden md:inline">Panel de Estudio</span>
+                <span className="md:hidden">Panel</span>
+              </span>
             </a>
             <a
               href="/perfil"
@@ -98,13 +104,14 @@ export function PostLoginHeader({
                 navigateTo("/perfil");
               }}
               aria-current={currentPath === "/perfil" ? "page" : undefined}
-              className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
+              className={`app-focus inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition sm:px-3 ${
                 currentPath === "/perfil"
-                  ? "bg-indigo-500 text-white shadow-sm"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                  ? "bg-[#D32F2F] text-[#ffffff] shadow-sm"
+                  : "border border-[#ECE2DA] bg-[#FAF6F2] text-[#402B29] hover:border-[#D9C6B8] hover:bg-white hover:text-[#2D1D1B]"
               }`}
             >
-              Mi Perfil
+              <Icon name="user" size={14} className="hidden sm:inline" />
+              <span>Mi Perfil</span>
             </a>
             {canSeeFirestore && (
               <a
@@ -114,10 +121,10 @@ export function PostLoginHeader({
                   navigateTo("/firestore");
                 }}
                 aria-current={currentPath === "/firestore" ? "page" : undefined}
-                className={`app-focus whitespace-nowrap rounded-lg px-2.5 py-2 text-xs font-bold transition sm:px-3 ${
+                className={`app-focus whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition sm:px-3 ${
                   currentPath === "/firestore"
-                    ? "bg-indigo-500 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    ? "bg-[#D32F2F] text-[#ffffff] shadow-sm"
+                    : "border border-[#ECE2DA] bg-[#FAF6F2] text-[#402B29] hover:border-[#D9C6B8] hover:bg-white hover:text-[#2D1D1B]"
                 }`}
               >
                 <span className="hidden sm:inline">Estado </span>Firestore
@@ -125,47 +132,52 @@ export function PostLoginHeader({
             )}
           </nav>
 
-          <p className="hidden text-sm text-slate-400 md:block">
-            ¡Hola,{" "}
-            <strong className="font-semibold text-slate-200">
-              {user.firstName}
-            </strong>
-            !
-          </p>
+          {sessionSlot ? (
+            <div className="hidden lg:flex lg:items-center">{sessionSlot}</div>
+          ) : null}
+        </div>
 
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <div className="relative shrink-0" ref={menuRef}>
             <button
               ref={menuTriggerRef}
               type="button"
               onClick={() => setMenuOpen((open) => !open)}
-              className="app-focus flex items-center gap-1.5 rounded-xl p-1 transition hover:bg-slate-800 sm:gap-2"
+              className="app-focus flex items-center gap-2 rounded-full border border-[#ECE2DA] bg-white py-1 pl-3 pr-1.5 shadow-sm transition hover:border-[#D9C6B8] hover:bg-[#FAF6F2]"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label={`Menú de cuenta de ${fullName}`}
             >
-              <span className="grid size-10 overflow-hidden place-items-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-sm font-bold text-white shadow-lg shadow-indigo-950">
+              <span className="hidden text-xs font-bold text-[#2D1D1B] sm:inline">
+                ¡Hola, {user.firstName}!
+              </span>
+              <span className="grid size-8 overflow-hidden place-items-center rounded-full bg-[#14533C] text-xs font-extrabold text-[#ffffff] shadow-sm">
                 <AvatarBadgeContent
                   avatar={user.avatar}
                   fallback={fallbackInitials}
                 />
               </span>
-              <Icon name="chevron" size={15} />
+              <Icon
+                name="chevron"
+                size={14}
+                className="text-[#70524F]"
+              />
             </button>
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-14 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-700 bg-slate-800 p-1.5 shadow-2xl shadow-black/40"
+                className="absolute right-0 top-12 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#E6D9D0] bg-white p-1.5 shadow-2xl shadow-black/15"
               >
-                <div className="border-b border-slate-700 px-3 py-2.5">
-                  <p className="truncate text-sm font-semibold text-white">
+                <div className="border-b border-[#F2EAE4] px-3 py-2.5">
+                  <p className="truncate text-sm font-bold text-[#2D1D1B]">
                     {fullName}
                   </p>
                   {user.username && (
-                    <p className="truncate text-xs font-bold text-indigo-300">
+                    <p className="truncate text-xs font-bold text-[#991B1B]">
                       @{user.username}
                     </p>
                   )}
-                  <p className="truncate text-xs text-slate-400">{user.email}</p>
+                  <p className="truncate text-xs text-[#70524F]">{user.email}</p>
                 </div>
                 <button
                   type="button"
@@ -174,7 +186,7 @@ export function PostLoginHeader({
                     setMenuOpen(false);
                     navigateTo("/perfil");
                   }}
-                  className="app-focus mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-slate-100 transition hover:bg-slate-700"
+                  className="app-focus mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-[#2D1D1B] transition hover:bg-[#FAF6F2]"
                 >
                   <Icon name="user" size={17} /> Mi Perfil
                 </button>
@@ -185,7 +197,7 @@ export function PostLoginHeader({
                     setMenuOpen(false);
                     onLogout();
                   }}
-                  className="app-focus mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-red-700 transition hover:bg-red-50 hover:text-red-800"
+                  className="app-focus mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-red-700 transition hover:bg-red-50 hover:text-red-800"
                 >
                   <Icon name="logout" size={17} /> Cerrar sesión
                 </button>

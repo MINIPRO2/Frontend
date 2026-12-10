@@ -106,3 +106,128 @@
   top: 1rem;
 }
 
+/* Texturas cálidas y micro-animaciones del interior de la sala (WCAG 2.2 AA) */
+.room-canvas-bg {
+  background-color: #faf5f0;
+  background-image:
+    radial-gradient(rgba(180, 140, 120, 0.14) 1px, transparent 1px),
+    linear-gradient(180deg, #faf5f0 0%, #fcf8f5 55%, #f8f1eb 100%);
+  background-size: 26px 26px, 100% 100%;
+}
+
+.chat-study-pattern {
+  background-color: #faf7f4;
+  background-image: radial-gradient(rgba(214, 188, 174, 0.35) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.chat-scroll-warm {
+  scrollbar-width: thin;
+  scrollbar-color: #e5b8b0 #fff9f8;
+}
+
+.chat-scroll-warm::-webkit-scrollbar {
+  width: 8px;
+}
+
+.chat-scroll-warm::-webkit-scrollbar-track {
+  background: #fff9f8;
+  border-radius: 9999px;
+}
+
+.chat-scroll-warm::-webkit-scrollbar-thumb {
+  background: #e5b8b0;
+  border-radius: 9999px;
+  border: 2px solid #fff9f8;
+}
+
+.chat-scroll-warm::-webkit-scrollbar-thumb:hover {
+  background: #d49c92;
+}
+
+@keyframes messageSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes participantFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes softFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes softBouncePill {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes statusPulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.animate-message-in {
+  animation: messageSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-participant-in {
+  animation: participantFadeSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-soft-float {
+  animation: softFloat 3.2s ease-in-out infinite;
+}
+
+.animate-new-messages-pill {
+  animation:
+    messageSlideIn 220ms ease-out both,
+    softBouncePill 2.1s ease-in-out 260ms infinite;
+}
+
+.animate-status-ping {
+  animation: statusPulseRing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-message-in,
+  .animate-participant-in,
+  .animate-soft-float,
+  .animate-new-messages-pill,
+  .animate-status-ping {
+    animation: none !important;
+  }
+}
+
