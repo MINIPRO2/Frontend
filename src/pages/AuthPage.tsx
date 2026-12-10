@@ -18,6 +18,7 @@ import {
 } from "../services/firebase";
 import { UserProfile } from "../types/auth";
 import { mapAuthError } from "../utils/authErrors";
+import { consumeRedirectAfterLogin } from "../utils/redirect";
 import {
   evaluatePasswordRules,
   PASSWORD_HELP_TEXT,
@@ -51,12 +52,14 @@ type FieldErrors = {
 export function AuthPage({
   initialMode,
   externalNotice = "",
+  externalNoticeVariant = "success",
   onDismissExternalNotice,
   navigateTo,
   onAuthenticated,
 }: {
   initialMode: "login" | "register";
   externalNotice?: string;
+  externalNoticeVariant?: "success" | "info" | "error";
   onDismissExternalNotice?: () => void;
   navigateTo: (path: string) => void;
   onAuthenticated: (
@@ -219,12 +222,14 @@ export function AuthPage({
                 avatar: resolvedAvatar,
               });
               if (apiRes.data) {
+                const postAuthTarget =
+                  consumeRedirectAfterLogin() || "/dashboard";
                 onAuthenticated(
                   apiRes.data,
                   idToken,
                   "¡Cuenta creada con éxito! Bienvenido a StudyRoom."
                 );
-                navigateTo("/dashboard");
+                navigateTo(postAuthTarget);
                 return;
               }
             } catch (profileErr) {
@@ -252,12 +257,13 @@ export function AuthPage({
           avatar: resolvedAvatar,
         });
         if (apiRes.data && apiRes.token) {
+          const postAuthTarget = consumeRedirectAfterLogin() || "/dashboard";
           onAuthenticated(
             apiRes.data,
             apiRes.token,
             "¡Cuenta creada con éxito! Bienvenido a StudyRoom."
           );
-          navigateTo("/dashboard");
+          navigateTo(postAuthTarget);
           return;
         }
       } else {
@@ -275,12 +281,15 @@ export function AuthPage({
               if (meRes.data) {
                 const needsUsername =
                   meRes.requiresUsername || !meRes.data.username;
+                const postAuthTarget = needsUsername
+                  ? "/completar-username"
+                  : consumeRedirectAfterLogin() || "/dashboard";
                 onAuthenticated(
                   meRes.data,
                   idToken,
                   needsUsername ? undefined : "Has iniciado sesión correctamente."
                 );
-                navigateTo(needsUsername ? "/completar-username" : "/dashboard");
+                navigateTo(postAuthTarget);
                 return;
               }
             } catch (profileErr) {
@@ -295,6 +304,9 @@ export function AuthPage({
                 if (recovered.data) {
                   const needsUsername =
                     recovered.requiresUsername || !recovered.data.username;
+                  const postAuthTarget = needsUsername
+                    ? "/completar-username"
+                    : consumeRedirectAfterLogin() || "/dashboard";
                   onAuthenticated(
                     recovered.data,
                     idToken,
@@ -302,9 +314,7 @@ export function AuthPage({
                       ? undefined
                       : "Has iniciado sesión correctamente."
                   );
-                  navigateTo(
-                    needsUsername ? "/completar-username" : "/dashboard"
-                  );
+                  navigateTo(postAuthTarget);
                   return;
                 }
               }
@@ -336,12 +346,15 @@ export function AuthPage({
           if (apiRes.data && apiRes.token) {
             const needsUsername =
               apiRes.requiresUsername || !apiRes.data.username;
+            const postAuthTarget = needsUsername
+              ? "/completar-username"
+              : consumeRedirectAfterLogin() || "/dashboard";
             onAuthenticated(
               apiRes.data,
               apiRes.token,
               needsUsername ? undefined : "Has iniciado sesión correctamente."
             );
-            navigateTo(needsUsername ? "/completar-username" : "/dashboard");
+            navigateTo(postAuthTarget);
             return;
           }
         } catch (backendErr) {
@@ -393,6 +406,9 @@ export function AuthPage({
       if (syncRes.data) {
         const needsUsername =
           syncRes.requiresUsername || !syncRes.data.username;
+        const postAuthTarget = needsUsername
+          ? "/completar-username"
+          : consumeRedirectAfterLogin() || "/dashboard";
         onAuthenticated(
           syncRes.data,
           idToken,
@@ -400,7 +416,7 @@ export function AuthPage({
             ? undefined
             : "Has iniciado sesión con Google correctamente."
         );
-        navigateTo(needsUsername ? "/completar-username" : "/dashboard");
+        navigateTo(postAuthTarget);
       }
     } catch (err: unknown) {
       setNotice("");
@@ -472,7 +488,7 @@ export function AuthPage({
 
       {externalNotice && (
         <Alert
-          variant="success"
+          variant={externalNoticeVariant}
           onDismiss={onDismissExternalNotice}
           className="mb-5"
         >

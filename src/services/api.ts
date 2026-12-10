@@ -4,7 +4,12 @@ import {
   ApiUserResponse,
   UsernameCheckResponse,
 } from '../types/auth';
-import { ApiRoomResponse, ApiRoomsListResponse } from '../types/room';
+import {
+  ApiDeleteRoomResponse,
+  ApiRoomMessagesResponse,
+  ApiRoomResponse,
+  ApiRoomsListResponse,
+} from '../types/room';
 
 const PRODUCTION_RENDER_API_URL = 'https://studyroom-backend-api.onrender.com';
 
@@ -441,6 +446,149 @@ export async function fetchRoomByIdApi(
   if (!response.ok || !payload.ok) {
     throw new ApiFieldError(
       payload.error || 'No pudimos cargar la información de esta sala.',
+      response.status,
+      payload.field,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function joinRoomApi(
+  idToken: string,
+  roomId: string
+): Promise<ApiRoomResponse> {
+  const cleaned = roomId.trim();
+  const encodedId = encodeURIComponent(cleaned);
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/rooms/${encodedId}/join`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  const payload = await parseJsonResponse<ApiRoomResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    const defaultError =
+      response.status === 404
+        ? 'La sala indicada no existe o ha sido eliminada'
+        : 'No fue posible unirte a la sala. Inténtalo de nuevo.';
+    throw new ApiFieldError(
+      response.status === 404
+        ? 'La sala indicada no existe o ha sido eliminada'
+        : payload.error || defaultError,
+      response.status,
+      payload.field,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function updateRoomApi(
+  idToken: string,
+  roomId: string,
+  input: { name: string }
+): Promise<ApiRoomResponse> {
+  const encodedId = encodeURIComponent(roomId.trim());
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/rooms/${encodedId}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ name: input.name.trim() }),
+    }
+  );
+
+  const payload = await parseJsonResponse<ApiRoomResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No fue posible actualizar el nombre de la sala.',
+      response.status,
+      payload.field,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function deleteRoomApi(
+  idToken: string,
+  roomId: string
+): Promise<ApiDeleteRoomResponse> {
+  const encodedId = encodeURIComponent(roomId.trim());
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/rooms/${encodedId}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  const payload = await parseJsonResponse<ApiDeleteRoomResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No fue posible eliminar la sala.',
+      response.status,
+      undefined,
+      undefined,
+      payload.code
+    );
+  }
+
+  return payload;
+}
+
+export async function fetchRoomMessagesApi(
+  idToken: string,
+  roomId: string,
+  before?: string,
+  limit = 50
+): Promise<ApiRoomMessagesResponse> {
+  const encodedId = encodeURIComponent(roomId.trim());
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
+  if (before && before.trim()) {
+    params.set('before', before.trim());
+  }
+
+  const response = await fetchWithTimeout(
+    `${API_BASE_URL}/api/rooms/${encodedId}/messages?${params.toString()}`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    }
+  );
+
+  const payload = await parseJsonResponse<ApiRoomMessagesResponse>(response);
+
+  if (!response.ok || !payload.ok) {
+    throw new ApiFieldError(
+      payload.error || 'No se pudo cargar el historial del chat.',
       response.status,
       payload.field,
       undefined,

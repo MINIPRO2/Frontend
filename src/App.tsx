@@ -8,6 +8,15 @@ import {
 import { UserProfile } from "./types/auth";
 import { Room } from "./types/room";
 import { isFirestoreAdmin } from "./utils/owner";
+import {
+  clearRedirectAfterLogin,
+  consumeRedirectAfterLogin,
+  saveRedirectAfterLogin,
+} from "./utils/redirect";
+import { PostLoginHeader } from "./components/layout/PostLoginHeader";
+import { Alert, AlertVariant } from "./components/ui/Alert";
+import { Button } from "./components/ui/Button";
+import { Icon } from "./components/ui/Icon";
 import { AuthPage } from "./pages/AuthPage";
 import { CompleteUsernamePage } from "./pages/CompleteUsernamePage";
 import { DashboardPage, SessionSyncStatus } from "./pages/DashboardPage";
@@ -49,6 +58,24 @@ function extractRoomIdFromPath(pathname: string): string | null {
   }
 }
 
+function extractRestrictedRoomActionFromPath(
+  pathname: string
+): { roomId: string; action: "editar" | "eliminar" } | null {
+  const match = pathname.match(/^\/salas\/([^/]+)\/(editar|eliminar)$/);
+  if (!match) return null;
+  let roomId = match[1].trim();
+  try {
+    roomId = decodeURIComponent(match[1]).trim();
+  } catch {
+    // Usa el segmento sin decodificar
+  }
+  if (!roomId) return null;
+  return {
+    roomId,
+    action: match[2] as "editar" | "eliminar",
+  };
+}
+
 export function App() {
   const [currentPath, setCurrentPath] = useState<string>(() =>
     normalizePath(window.location.pathname)
@@ -68,7 +95,10 @@ export function App() {
     useState<SessionSyncStatus>("idle");
   const [sessionError, setSessionError] = useState("");
   const [flashMessage, setFlashMessage] = useState("");
-  const [authFarewellMessage, setAuthFarewellMessage] = useState("");
+  const [flashVariant, setFlashVariant] = useState<AlertVariant>("success");
+  const [authExternalNotice, setAuthExternalNotice] = useState("");
+  const [authExternalNoticeVariant, setAuthExternalNoticeVariant] =
+    useState<AlertVariant>("success");
   const [activeRoomPreview, setActiveRoomPreview] = useState<Room | null>(null);
 
   const navigateTo = useCallback(
@@ -84,6 +114,14 @@ export function App() {
     []
   );
 
+  const showDashboardNotice = useCallback(
+    (message: string, variant: AlertVariant = "success") => {
+      setFlashMessage(message);
+      setFlashVariant(variant);
+    },
+    []
+  );
+
   const handleAuthenticated = useCallback(
     (profile: UserProfile, token: string, nextFlash?: string) => {
       localStorage.setItem(SESSION_STORAGE_TOKEN_KEY, token);
@@ -92,9 +130,10 @@ export function App() {
       setCurrentUser(profile);
       setSessionStatus("success");
       setSessionError("");
-      setAuthFarewellMessage("");
+      setAuthExternalNotice("");
       if (nextFlash) {
         setFlashMessage(nextFlash);
+        setFlashVariant("success");
       }
     },
     []
@@ -110,9 +149,10 @@ export function App() {
       setCurrentUser(profile);
       setSessionStatus("success");
       setSessionError("");
-      setAuthFarewellMessage("");
+      setAuthExternalNotice("");
       if (nextFlash) {
         setFlashMessage(nextFlash);
+        setFlashVariant("success");
       }
     },
     []
@@ -129,11 +169,13 @@ export function App() {
     }
     localStorage.removeItem(SESSION_STORAGE_TOKEN_KEY);
     localStorage.removeItem(SESSION_STORAGE_USER_KEY);
+    clearRedirectAfterLogin();
     setAuthToken(null);
     setCurrentUser(null);
     setSessionStatus("idle");
     setSessionError("");
     setFlashMessage("");
+    setActiveRoomPreview(null);
     navigateTo("/login", { replace: true });
   }, [navigateTo]);
 
@@ -158,9 +200,11 @@ export function App() {
     setSessionStatus("idle");
     setSessionError("");
     setFlashMessage("");
-    setAuthFarewellMessage(
+    setActiveRoomPreview(null);
+    setAuthExternalNotice(
       "Tu cuenta ha sido eliminada correctamente. ¡Hasta pronto!"
     );
+    setAuthExternalNoticeVariant("success");
     navigateTo("/login", { replace: true });
   }, [navigateTo]);
 
@@ -257,6 +301,7 @@ export function App() {
   );
   const canSeeFirestore = isFirestoreAdmin(currentUser);
   const activeRoomId = extractRoomIdFromPath(currentPath);
+  const restrictedRoomAction = extractRestrictedRoomActionFromPath(currentPath);
 
   useEffect(() => {
     const isPrivateRoute =
@@ -264,16 +309,45 @@ export function App() {
       currentPath === "/perfil" ||
       currentPath === "/firestore" ||
       currentPath === "/completar-username" ||
-      Boolean(activeRoomId);
+      Boolean(activeRoomId) ||
+      Boolean(restrictedRoomAction);
 
     if (!isAuthenticated) {
+      if (activeRoomId) {
+        const targetRoomPath = `/salas/${encodeURIComponent(activeRoomId)}`;
+        saveRedirectAfterLogin(targetRoomPath);
+        setAuthExternalNotice(
+          `Inicia sesión o crea una cuenta para entrar a la sala ${activeRoomId}.`
+        );
+        setAuthExternalNoticeVariant("info");
+        navigateTo("/login", { replace: true });
+        return;
+      }
+
+      if (restrictedRoomAction) {
+        const targetRoomPath = `/salas/${encodeURIComponent(restrictedRoomAction.roomId)}`;
+        saveRedirectAfterLogin(targetRoomPath);
+        setAuthExternalNotice(
+          "Inicia sesión para entrar a la sala. La administración (editar o eliminar) solo está disponible dentro de la sala para su anfitrión."
+        );
+        setAuthExternalNoticeVariant("info");
+        navigateTo("/login", { replace: true });
+        return;
+      }
+
       if (isPrivateRoute) {
+        if (currentPath === "/perfil" || currentPath === "/dashboard") {
+          saveRedirectAfterLogin(currentPath);
+        }
         navigateTo("/login", { replace: true });
       }
       return;
     }
 
     if (needsUsername && currentPath !== "/completar-username") {
+      if (activeRoomId) {
+        saveRedirectAfterLogin(`/salas/${encodeURIComponent(activeRoomId)}`);
+      }
       navigateTo("/completar-username", { replace: true });
       return;
     }
@@ -290,7 +364,8 @@ export function App() {
         currentPath === "/register" ||
         currentPath === "/completar-username")
     ) {
-      navigateTo("/dashboard", { replace: true });
+      const savedRedirect = consumeRedirectAfterLogin();
+      navigateTo(savedRedirect || "/dashboard", { replace: true });
     }
   }, [
     currentPath,
@@ -298,6 +373,7 @@ export function App() {
     needsUsername,
     canSeeFirestore,
     activeRoomId,
+    restrictedRoomAction,
     navigateTo,
   ]);
 
@@ -312,6 +388,8 @@ export function App() {
       document.title = "Panel de estudio | StudyRoom";
     } else if (currentPath === "/perfil") {
       document.title = "Mi Perfil | StudyRoom";
+    } else if (restrictedRoomAction) {
+      document.title = "Acceso restringido a administración | StudyRoom";
     } else if (activeRoomId) {
       document.title = "Sala de estudio | StudyRoom";
     } else if (currentPath === "/firestore") {
@@ -319,7 +397,7 @@ export function App() {
     } else {
       document.title = "Página no encontrada (404) | StudyRoom";
     }
-  }, [currentPath, activeRoomId]);
+  }, [currentPath, activeRoomId, restrictedRoomAction]);
 
   const handleSkipToContent = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
@@ -335,7 +413,8 @@ export function App() {
     currentPath === "/dashboard" ||
     currentPath === "/perfil" ||
     currentPath === "/firestore" ||
-    Boolean(activeRoomId);
+    Boolean(activeRoomId) ||
+    Boolean(restrictedRoomAction);
 
   return (
     <>
@@ -353,8 +432,9 @@ export function App() {
         !isAuthenticated && (
           <AuthPage
             initialMode={currentPath === "/register" ? "register" : "login"}
-            externalNotice={authFarewellMessage}
-            onDismissExternalNotice={() => setAuthFarewellMessage("")}
+            externalNotice={authExternalNotice}
+            externalNoticeVariant={authExternalNoticeVariant}
+            onDismissExternalNotice={() => setAuthExternalNotice("")}
             navigateTo={navigateTo}
             onAuthenticated={handleAuthenticated}
           />
@@ -383,6 +463,7 @@ export function App() {
             sessionStatus={sessionStatus}
             sessionError={sessionError}
             flashMessage={flashMessage}
+            flashVariant={flashVariant}
             onDismissFlash={() => setFlashMessage("")}
             onRetrySession={() => syncCurrentUserProfile(authToken)}
             onSessionExpired={handleLogout}
@@ -402,16 +483,105 @@ export function App() {
           <RoomPage
             roomId={activeRoomId}
             initialRoom={
-              activeRoomPreview && activeRoomPreview.id === activeRoomId
+              activeRoomPreview &&
+              activeRoomPreview.id.toUpperCase() === activeRoomId.toUpperCase()
                 ? activeRoomPreview
                 : null
             }
             user={currentUser}
             token={authToken}
             onSessionExpired={handleLogout}
+            onRoomDeletedNotice={(msg, variant = "info") => {
+              setActiveRoomPreview(null);
+              showDashboardNotice(msg, variant);
+            }}
             navigateTo={navigateTo}
             onLogout={handleLogout}
           />
+        )}
+
+      {restrictedRoomAction &&
+        currentUser &&
+        authToken &&
+        !needsUsername && (
+          <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+            <PostLoginHeader
+              currentPath="/salas"
+              user={currentUser}
+              navigateTo={navigateTo}
+              onLogout={handleLogout}
+            />
+            <main
+              id="contenido-principal"
+              tabIndex={-1}
+              className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-4 py-12 focus:outline-none"
+            >
+              <section
+                aria-labelledby="restricted-room-action-heading"
+                className="w-full rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 text-center shadow-2xl shadow-black/10 sm:p-8"
+              >
+                <div
+                  className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-indigo-50 text-[#D92323]"
+                  aria-hidden="true"
+                >
+                  <Icon name="shield" size={30} />
+                </div>
+                <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-indigo-400">
+                  Administración de sala
+                </p>
+                <h1
+                  id="restricted-room-action-heading"
+                  className="mt-2 text-2xl font-extrabold text-white"
+                >
+                  Esta acción solo se realiza desde la sala
+                </h1>
+                <p className="mt-3 text-sm leading-relaxed text-slate-400">
+                  La opción de{" "}
+                  <strong className="text-slate-100">
+                    {restrictedRoomAction.action === "editar"
+                      ? "editar el nombre"
+                      : "eliminar"}
+                  </strong>{" "}
+                  la sala{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-extrabold text-slate-100">
+                    {restrictedRoomAction.roomId}
+                  </code>{" "}
+                  está disponible únicamente desde el interior de la sala o desde
+                  tu panel, y es exclusiva del anfitrión.
+                </p>
+                <Alert variant="info" className="mt-5 text-left">
+                  Si eres invitado, no tienes permisos para modificar ni eliminar
+                  esta sala.
+                </Alert>
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => navigateTo("/dashboard")}
+                  >
+                    <Icon name="arrowLeft" size={16} />
+                    Volver al panel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() =>
+                      navigateTo(
+                        `/salas/${encodeURIComponent(restrictedRoomAction.roomId)}`
+                      )
+                    }
+                  >
+                    Ir a la sala
+                    <Icon name="arrow" size={16} />
+                  </Button>
+                </div>
+              </section>
+            </main>
+            <footer className="border-t border-slate-800/80 py-5 text-center text-xs text-slate-400">
+              StudyRoom — Salón de Estudio Colaborativo en Tiempo Real ·
+              Accesibilidad WCAG 2.2 AA
+            </footer>
+          </div>
         )}
 
       {currentPath === "/perfil" &&

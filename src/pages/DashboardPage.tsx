@@ -1,19 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiFieldError, fetchMyRoomsApi } from "../services/api";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ApiFieldError,
+  deleteRoomApi,
+  fetchMyRoomsApi,
+  joinRoomApi,
+} from "../services/api";
 import { UserProfile } from "../types/auth";
 import { Room } from "../types/room";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { PostLoginHeader } from "../components/layout/PostLoginHeader";
 import { CreateRoomModal } from "../components/rooms/CreateRoomModal";
-import { Alert } from "../components/ui/Alert";
+import { EditRoomModal } from "../components/rooms/EditRoomModal";
+import { Alert, AlertVariant } from "../components/ui/Alert";
 import { AvatarBadgeContent } from "../components/ui/AvatarBadge";
 import { Button } from "../components/ui/Button";
+import { ConfirmModal } from "../components/ui/ConfirmModal";
 import { Icon } from "../components/ui/Icon";
 import { Spinner } from "../components/ui/Spinner";
-import { Toast } from "../components/ui/Toast";
+import { TextField } from "../components/ui/TextField";
+import { Toast, ToastVariant } from "../components/ui/Toast";
 
 export type SessionSyncStatus = "idle" | "loading" | "success" | "error";
 type RoomsLoadStatus = "loading" | "ready" | "error";
+type RoomFilterTab = "all" | "hosted" | "joined";
 
 function formatShortDate(isoDate?: string): string {
   if (!isoDate) return "";
@@ -66,6 +75,7 @@ export function DashboardPage({
   sessionStatus,
   sessionError,
   flashMessage,
+  flashVariant = "success",
   onDismissFlash,
   onRetrySession,
   onSessionExpired,
@@ -78,6 +88,7 @@ export function DashboardPage({
   sessionStatus: SessionSyncStatus;
   sessionError: string;
   flashMessage: string;
+  flashVariant?: AlertVariant;
   onDismissFlash: () => void;
   onRetrySession: () => void;
   onSessionExpired: () => void;
@@ -88,15 +99,31 @@ export function DashboardPage({
   const [roomsStatus, setRoomsStatus] = useState<RoomsLoadStatus>("loading");
   const [roomsError, setRoomsError] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomFilter, setRoomFilter] = useState<RoomFilterTab>("all");
+
+  // Estados de US-08: Unirse a una sala por ID
+  const [joinRoomId, setJoinRoomId] = useState("");
+  const [joinError, setJoinError] = useState("");
+  const [joiningRoom, setJoiningRoom] = useState(false);
+
+  // Estados de modales (US-06 crear, US-07 editar/eliminar)
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+  const [deletingRoom, setDeletingRoom] = useState<Room | null>(null);
+  const [deletingLoading, setDeletingLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const [copiedRoomId, setCopiedRoomId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState("");
-  const [clipboardLiveText, setClipboardLiveText] = useState("");
+  const [toastVariant, setToastVariant] = useState<ToastVariant>("success");
+  const [politeAnnouncement, setPoliteAnnouncement] = useState("");
 
   const headerCreateBtnRef = useRef<HTMLButtonElement>(null);
   const emptyCreateBtnRef = useRef<HTMLButtonElement>(null);
+  const joinInputRef = useRef<HTMLInputElement>(null);
   const modalTriggerRef = useRef<HTMLElement | null>(null);
+  const editTriggerRef = useRef<HTMLElement | null>(null);
+  const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const tokenRef = useRef(token);
@@ -111,6 +138,23 @@ export function DashboardPage({
       }
     };
   }, []);
+
+  const announcePolite = useCallback((text: string) => {
+    setPoliteAnnouncement("");
+    window.requestAnimationFrame(() => {
+      if (mountedRef.current) {
+        setPoliteAnnouncement(text);
+      }
+    });
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, variant: ToastVariant = "success") => {
+      setToastVariant(variant);
+      setToastMessage(message);
+    },
+    []
+  );
 
   const loadMyRooms = useCallback(async () => {
     setRoomsStatus("loading");
@@ -139,6 +183,26 @@ export function DashboardPage({
     void loadMyRooms();
   }, [loadMyRooms]);
 
+  const hostedRoomsCount = useMemo(
+    () => rooms.filter((r) => r.hostId === user.uid).length,
+    [rooms, user.uid]
+  );
+
+  const joinedRoomsCount = useMemo(
+    () => rooms.filter((r) => r.hostId !== user.uid).length,
+    [rooms, user.uid]
+  );
+
+  const filteredRooms = useMemo(() => {
+    if (roomFilter === "hosted") {
+      return rooms.filter((r) => r.hostId === user.uid);
+    }
+    if (roomFilter === "joined") {
+      return rooms.filter((r) => r.hostId !== user.uid);
+    }
+    return rooms;
+  }, [rooms, roomFilter, user.uid]);
+
   const openCreateModal = (sourceButton: HTMLButtonElement | null) => {
     modalTriggerRef.current = sourceButton;
     setCreateModalOpen(true);
@@ -153,25 +217,151 @@ export function DashboardPage({
     onEnterRoom(createdRoom);
   };
 
+  const handleJoinRoomSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const cleanedId = joinRoomId.trim();
+
+    if (!cleanedId) {
+      setJoinError(
+        "Escribe o pega el ID de la sala para continuar (ej. SR-482910)."
+      );
+      joinInputRef.current?.focus();
+      return;
+    }
+
+    setJoinRoomId(cleanedId);
+    setJoinError("");
+    setJoiningRoom(true);
+    announcePolite("Verificando sala...");
+
+    try {
+      const response = await joinRoomApi(tokenRef.current, cleanedId);
+      if (!mountedRef.current) return;
+
+      if (response.data) {
+        const joinedRoom = response.data;
+        setRooms((prev) => [
+          joinedRoom,
+          ...prev.filter((item) => item.id !== joinedRoom.id),
+        ]);
+        setJoinRoomId("");
+        onEnterRoom(joinedRoom);
+        return;
+      }
+
+      setJoinError("La sala indicada no existe o ha sido eliminada");
+      joinInputRef.current?.focus();
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err instanceof ApiFieldError) {
+        if (err.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        if (err.status === 404) {
+          setJoinError("La sala indicada no existe o ha sido eliminada");
+          joinInputRef.current?.focus();
+          return;
+        }
+        setJoinError(err.message);
+        joinInputRef.current?.focus();
+        return;
+      }
+      setJoinError(
+        "No pudimos verificar la sala en este momento. Revisa tu conexión e inténtalo de nuevo."
+      );
+      joinInputRef.current?.focus();
+    } finally {
+      if (mountedRef.current) {
+        setJoiningRoom(false);
+      }
+    }
+  };
+
+  const handleOpenEditModal = (
+    room: Room,
+    triggerEl: HTMLButtonElement | null
+  ) => {
+    editTriggerRef.current = triggerEl;
+    setEditingRoom(room);
+  };
+
+  const handleRoomUpdated = (updatedRoom: Room) => {
+    setRooms((prev) =>
+      prev.map((item) => (item.id === updatedRoom.id ? updatedRoom : item))
+    );
+    setEditingRoom(null);
+    showToast(`Nombre actualizado a "${updatedRoom.name}".`, "success");
+    announcePolite(`Sala actualizada a ${updatedRoom.name}`);
+  };
+
+  const handleOpenDeleteModal = (
+    room: Room,
+    triggerEl: HTMLButtonElement | null
+  ) => {
+    deleteTriggerRef.current = triggerEl;
+    setDeleteError("");
+    setDeletingRoom(room);
+  };
+
+  const handleConfirmDeleteRoom = async () => {
+    if (!deletingRoom) return;
+    setDeleteError("");
+    setDeletingLoading(true);
+
+    try {
+      await deleteRoomApi(tokenRef.current, deletingRoom.id);
+      if (!mountedRef.current) return;
+      const deletedName = deletingRoom.name;
+      const deletedId = deletingRoom.id;
+      setRooms((prev) => prev.filter((item) => item.id !== deletedId));
+      setDeletingRoom(null);
+      showToast(`La sala "${deletedName}" fue eliminada.`, "success");
+      announcePolite(`La sala ${deletedName} fue eliminada correctamente.`);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err instanceof ApiFieldError) {
+        if (err.status === 401) {
+          setDeletingRoom(null);
+          onSessionExpired();
+          return;
+        }
+        if (err.status === 403) {
+          setDeleteError(
+            err.message || "Solo el anfitrión puede eliminar esta sala."
+          );
+          return;
+        }
+        if (err.status === 404) {
+          const missingId = deletingRoom.id;
+          setRooms((prev) => prev.filter((item) => item.id !== missingId));
+          setDeletingRoom(null);
+          showToast("Esta sala ya había sido eliminada.", "info");
+          return;
+        }
+        setDeleteError(err.message);
+        return;
+      }
+      setDeleteError(
+        "No pudimos eliminar la sala en este momento. Inténtalo de nuevo."
+      );
+    } finally {
+      if (mountedRef.current) {
+        setDeletingLoading(false);
+      }
+    }
+  };
+
   const handleCopyRoomId = async (room: Room) => {
     const ok = await copyTextToClipboard(room.id);
     if (!ok) {
-      setToastMessage("No fue posible copiar el ID al portapapeles.");
+      showToast("No fue posible copiar el ID al portapapeles.", "error");
       return;
     }
 
     setCopiedRoomId(room.id);
-    setToastMessage(`ID ${room.id} copiado al portapapeles`);
-
-    // Limpia y reinyecta el texto en la región aria-live="polite" para anunciar incluso copias repetidas
-    setClipboardLiveText("");
-    window.requestAnimationFrame(() => {
-      if (mountedRef.current) {
-        setClipboardLiveText(
-          `ID de sala ${room.id} copiado al portapapeles`
-        );
-      }
-    });
+    showToast(`ID ${room.id} copiado al portapapeles`, "success");
+    announcePolite(`ID de sala ${room.id} copiado al portapapeles`);
 
     if (copyTimerRef.current) {
       window.clearTimeout(copyTimerRef.current);
@@ -202,19 +392,19 @@ export function DashboardPage({
         tabIndex={-1}
         className="mx-auto w-full max-w-5xl flex-1 px-4 pb-16 pt-8 focus:outline-none sm:px-6 lg:px-8 lg:pt-12"
       >
-        {/* Región aria-live dedicada para lectores de pantalla al copiar IDs sin mover el foco */}
+        {/* Región aria-live dedicada para anuncios de lector de pantalla sin mover el foco */}
         <div
           role="status"
           aria-live="polite"
           aria-atomic="true"
           className="sr-only"
         >
-          {clipboardLiveText}
+          {politeAnnouncement}
         </div>
 
         {flashMessage && (
           <Alert
-            variant="success"
+            variant={flashVariant}
             onDismiss={onDismissFlash}
             className="mb-6"
           >
@@ -250,9 +440,10 @@ export function DashboardPage({
           </Alert>
         )}
 
+        {/* Tarjeta de bienvenida */}
         <section
           aria-labelledby="welcome-heading"
-          className="mb-8 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 shadow-2xl shadow-black/10 sm:p-8"
+          className="mb-6 rounded-3xl border border-slate-700/80 bg-slate-800/90 p-6 shadow-2xl shadow-black/10 sm:p-8"
         >
           <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4">
@@ -270,7 +461,7 @@ export function DashboardPage({
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-400">
                     Panel principal
                   </p>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#91d7b2] bg-[#e6f7ef] px-2.5 py-0.5 text-[11px] font-bold text-[#14533c]">
                     <Icon name="checkCircle" size={12} />
                     Sesión activa
                   </span>
@@ -312,6 +503,76 @@ export function DashboardPage({
           </div>
         </section>
 
+        {/* Tarjeta US-08: Unirse a una sala por ID (botón secundario, manteniendo Crear sala como único CTA rojo) */}
+        <section
+          aria-labelledby="join-room-heading"
+          className="mb-8 rounded-3xl border border-slate-700/80 bg-white p-5 shadow-lg shadow-black/5 sm:p-6"
+        >
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="lg:max-w-sm">
+              <div className="flex items-center gap-2 text-indigo-400">
+                <Icon name="doorOpen" size={18} />
+                <span className="text-xs font-bold uppercase tracking-[0.16em]">
+                  Acceso como invitado
+                </span>
+              </div>
+              <h2
+                id="join-room-heading"
+                className="mt-1 text-lg font-extrabold tracking-tight text-white sm:text-xl"
+              >
+                Unirse a una sala
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-400">
+                Ingresa o pega el ID que te compartió el anfitrión para entrar
+                directamente a la sesión de estudio.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleJoinRoomSubmit}
+              noValidate
+              aria-busy={joiningRoom}
+              className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-start lg:max-w-xl"
+            >
+              <TextField
+                id="join-room-id-input"
+                name="roomId"
+                label="ID de la sala"
+                type="text"
+                icon="link"
+                required
+                disabled={joiningRoom}
+                inputRef={joinInputRef}
+                value={joinRoomId}
+                onChange={(e) => {
+                  setJoinRoomId(e.target.value);
+                  if (joinError) setJoinError("");
+                }}
+                placeholder="Ej. SR-482910"
+                autoComplete="off"
+                spellCheck={false}
+                error={joinError}
+                className="font-mono font-bold tracking-wide"
+                containerClassName="flex-1"
+              />
+
+              <div className="sm:pt-[26px]">
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  loading={joiningRoom}
+                  loadingText="Verificando sala..."
+                  className="w-full shrink-0 sm:w-auto sm:min-w-[175px]"
+                >
+                  <Icon name="doorOpen" size={17} />
+                  Unirse a la sala
+                </Button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        {/* Listado de salas (anfitrión + invitado) */}
         <section aria-labelledby="rooms-title">
           <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -347,6 +608,51 @@ export function DashboardPage({
             </button>
           </div>
 
+          {/* Filtros rápidos cuando el usuario tiene salas propias y también unidas como invitado */}
+          {roomsStatus === "ready" &&
+            hostedRoomsCount > 0 &&
+            joinedRoomsCount > 0 && (
+              <div
+                role="group"
+                aria-label="Filtrar salas por rol"
+                className="mb-5 flex flex-wrap gap-2"
+              >
+                {(
+                  [
+                    {
+                      id: "all" as const,
+                      label: `Todas (${rooms.length})`,
+                    },
+                    {
+                      id: "hosted" as const,
+                      label: `Como anfitrión (${hostedRoomsCount})`,
+                    },
+                    {
+                      id: "joined" as const,
+                      label: `Como invitado (${joinedRoomsCount})`,
+                    },
+                  ] as const
+                ).map((option) => {
+                  const active = roomFilter === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setRoomFilter(option.id)}
+                      className={`app-focus rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                        active
+                          ? "bg-slate-100 text-[#ffffff] shadow-sm"
+                          : "border border-slate-700 bg-white text-slate-300 hover:border-slate-500 hover:text-slate-100"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
           {roomsStatus === "loading" && <RoomsGridSkeleton />}
 
           {roomsStatus === "error" && (
@@ -378,7 +684,7 @@ export function DashboardPage({
               </h3>
               <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
                 Organiza tus sesiones colaborativas generando una sala con un ID
-                único para compartir con tus compañeros de estudio.
+                único, o únete arriba a la sala de un compañero usando su código.
               </p>
               <div className="mt-6 flex justify-center">
                 <button
@@ -399,8 +705,9 @@ export function DashboardPage({
               aria-label="Lista de tus salas de estudio"
               className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
             >
-              {rooms.map((room) => {
+              {filteredRooms.map((room) => {
                 const isCopied = copiedRoomId === room.id;
+                const isHost = room.hostId === user.uid;
                 const formattedDate = formatShortDate(room.createdAt);
 
                 return (
@@ -410,10 +717,17 @@ export function DashboardPage({
                   >
                     <div>
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
-                          <Icon name="shield" size={12} />
-                          Anfitrión
-                        </span>
+                        {isHost ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#91d7b2] bg-[#e6f7ef] px-2.5 py-0.5 text-[11px] font-bold text-[#14533c]">
+                            <Icon name="shield" size={12} />
+                            Anfitrión
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-600 bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-200">
+                            <Icon name="users" size={12} />
+                            Invitado
+                          </span>
+                        )}
                         {formattedDate && (
                           <span className="text-xs font-medium text-slate-400">
                             {formattedDate}
@@ -425,6 +739,15 @@ export function DashboardPage({
                         {room.name}
                       </h3>
 
+                      {!isHost && (
+                        <p className="mt-1 text-xs font-medium text-slate-400">
+                          Anfitrión:{" "}
+                          <strong className="font-bold text-slate-200">
+                            @{room.hostUsername}
+                          </strong>
+                        </p>
+                      )}
+
                       <div className="mt-3 flex items-center gap-2">
                         <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                           ID:
@@ -435,30 +758,62 @@ export function DashboardPage({
                       </div>
                     </div>
 
-                    <div className="mt-5 flex flex-col gap-2.5 border-t border-slate-700/70 pt-4 sm:flex-row">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => void handleCopyRoomId(room)}
-                        aria-label={`Copiar ID de la sala ${room.name}: ${room.id}`}
-                        className="min-h-11 flex-1 px-3 text-xs"
-                      >
-                        <Icon name={isCopied ? "check" : "copy"} size={15} />
-                        <span>{isCopied ? "¡ID copiado!" : "Copiar ID"}</span>
-                      </Button>
+                    <div className="mt-5 space-y-2.5 border-t border-slate-700/70 pt-4">
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => void handleCopyRoomId(room)}
+                          aria-label={`Copiar ID de la sala ${room.name}: ${room.id}`}
+                          className="min-h-11 flex-1 px-3 text-xs"
+                        >
+                          <Icon name={isCopied ? "check" : "copy"} size={15} />
+                          <span>{isCopied ? "¡ID copiado!" : "Copiar ID"}</span>
+                        </Button>
 
-                      <a
-                        href={`/salas/${encodeURIComponent(room.id)}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onEnterRoom(room);
-                        }}
-                        aria-label={`Entrar a la sala ${room.name}`}
-                        className="app-focus btn-danger-solid inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#D92323] px-3 text-xs font-bold text-white shadow-md shadow-red-950/15 transition hover:bg-[#B91C1C]"
-                      >
-                        <span>Entrar a la sala</span>
-                        <Icon name="arrow" size={15} />
-                      </a>
+                        <a
+                          href={`/salas/${encodeURIComponent(room.id)}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onEnterRoom(room);
+                          }}
+                          aria-label={`Entrar a la sala ${room.name}`}
+                          className="app-focus inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 text-xs font-bold text-[#ffffff] shadow-sm transition hover:bg-slate-200 active:scale-[.99]"
+                        >
+                          <span>Entrar a la sala</span>
+                          <Icon name="arrow" size={15} />
+                        </a>
+                      </div>
+
+                      {/* Acciones de anfitrión (US-07): visibles SOLO si room.hostId === user.uid */}
+                      {isHost && (
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={(e) =>
+                              handleOpenEditModal(room, e.currentTarget)
+                            }
+                            aria-label={`Editar sala ${room.name}`}
+                            className="min-h-10 flex-1 px-3 text-xs"
+                          >
+                            <Icon name="edit" size={14} />
+                            <span>Editar</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="dangerOutline"
+                            onClick={(e) =>
+                              handleOpenDeleteModal(room, e.currentTarget)
+                            }
+                            aria-label={`Eliminar sala ${room.name}`}
+                            className="min-h-10 flex-1 px-3 text-xs"
+                          >
+                            <Icon name="trash" size={14} />
+                            <span>Eliminar</span>
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </li>
                 );
@@ -477,9 +832,60 @@ export function DashboardPage({
         onSessionExpired={onSessionExpired}
       />
 
+      <EditRoomModal
+        open={Boolean(editingRoom)}
+        room={editingRoom}
+        token={token}
+        returnFocusToRef={editTriggerRef}
+        onClose={() => setEditingRoom(null)}
+        onRoomUpdated={handleRoomUpdated}
+        onSessionExpired={onSessionExpired}
+      />
+
+      <ConfirmModal
+        open={Boolean(deletingRoom)}
+        title="¿Eliminar esta sala de estudio?"
+        description={
+          deletingRoom ? (
+            <div className="space-y-2.5">
+              <p>
+                Estás a punto de eliminar definitivamente{" "}
+                <strong className="font-extrabold text-slate-100">
+                  {deletingRoom.name}
+                </strong>{" "}
+                (
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-slate-100">
+                  {deletingRoom.id}
+                </code>
+                ).
+              </p>
+              <p>
+                Se borrará todo el historial de mensajes y cualquier participante
+                que esté conectado será avisado y devuelto al panel principal.
+                Esta acción no se puede deshacer.
+              </p>
+            </div>
+          ) : null
+        }
+        confirmLabel="Eliminar sala"
+        cancelLabel="Cancelar"
+        destructive
+        loading={deletingLoading}
+        loadingText="Eliminando sala..."
+        error={deleteError}
+        returnFocusToRef={deleteTriggerRef}
+        onCancel={() => {
+          if (!deletingLoading) {
+            setDeletingRoom(null);
+            setDeleteError("");
+          }
+        }}
+        onConfirm={() => void handleConfirmDeleteRoom()}
+      />
+
       <Toast
         message={toastMessage}
-        variant="success"
+        variant={toastVariant}
         onDismiss={() => setToastMessage("")}
       />
 

@@ -5,6 +5,7 @@ import {
   checkUsernameAvailabilityApi,
 } from "../services/api";
 import { UserProfile } from "../types/auth";
+import { consumeRedirectAfterLogin } from "../utils/redirect";
 import { USERNAME_HELP_TEXT, validateUsername } from "../utils/validation";
 import { AuthLayout } from "../components/layout/AuthLayout";
 import { AvatarBadgeContent, isAvatarUrl } from "../components/ui/AvatarBadge";
@@ -113,11 +114,12 @@ export function CompleteUsernamePage({
         avatar: resolvedAvatar,
       });
       if (res.data) {
+        const postAuthTarget = consumeRedirectAfterLogin() || "/dashboard";
         onProfileUpdated(
           res.data,
           "¡Nombre de usuario guardado! Tu perfil está listo."
         );
-        navigateTo("/dashboard");
+        navigateTo(postAuthTarget);
       }
     } catch (err) {
       if (err instanceof ApiFieldError) {

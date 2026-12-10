@@ -3,11 +3,14 @@ import React from "react";
 export type IconName =
   | "alertCircle"
   | "arrow"
+  | "arrowDown"
   | "arrowLeft"
+  | "bell"
   | "book"
   | "check"
   | "checkCircle"
   | "chevron"
+  | "clock"
   | "copy"
   | "doorOpen"
   | "edit"
@@ -20,13 +23,21 @@ export type IconName =
   | "logout"
   | "mail"
   | "messageSquare"
+  | "paperclip"
+  | "pin"
   | "plus"
   | "refresh"
+  | "send"
+  | "share"
   | "shield"
+  | "sliders"
+  | "smile"
   | "trash"
   | "user"
   | "users"
   | "video"
+  | "wifi"
+  | "wifiOff"
   | "x";
 
 export function Icon({
@@ -52,10 +63,22 @@ export function Icon({
         <path d="m13 6 6 6-6 6" />
       </>
     ),
+    arrowDown: (
+      <>
+        <path d="M12 5v14" />
+        <path d="m19 12-7 7-7-7" />
+      </>
+    ),
     arrowLeft: (
       <>
         <path d="M19 12H5" />
         <path d="m11 18-6-6 6-6" />
+      </>
+    ),
+    bell: (
+      <>
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       </>
     ),
     book: (
@@ -72,6 +95,12 @@ export function Icon({
       </>
     ),
     chevron: <path d="m6 9 6 6 6-6" />,
+    clock: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
     copy: (
       <>
         <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
@@ -149,6 +178,15 @@ export function Icon({
     messageSquare: (
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
     ),
+    paperclip: (
+      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    ),
+    pin: (
+      <>
+        <path d="M12 17v5" />
+        <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
+      </>
+    ),
     plus: (
       <>
         <path d="M12 5v14" />
@@ -163,10 +201,43 @@ export function Icon({
         <path d="M16 16h5v5" />
       </>
     ),
+    send: (
+      <>
+        <path d="m22 2-7 20-4-9-9-4Z" />
+        <path d="M22 2 11 13" />
+      </>
+    ),
+    share: (
+      <>
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+        <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+      </>
+    ),
     shield: (
       <>
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
         <path d="m9 12 2 2 4-4" />
+      </>
+    ),
+    sliders: (
+      <>
+        <line x1="4" x2="20" y1="6" y2="6" />
+        <line x1="4" x2="20" y1="12" y2="12" />
+        <line x1="4" x2="20" y1="18" y2="18" />
+        <circle cx="9" cy="6" r="2" />
+        <circle cx="15" cy="12" r="2" />
+        <circle cx="11" cy="18" r="2" />
+      </>
+    ),
+    smile: (
+      <>
+        <circle cx="12" cy="12" r="10" />
+        <path d="M8 14s1.5 2 4 2 4-2 4-2" />
+        <line x1="9" x2="9.01" y1="9" y2="9" />
+        <line x1="15" x2="15.01" y1="9" y2="9" />
       </>
     ),
     trash: (
@@ -196,6 +267,25 @@ export function Icon({
       <>
         <path d="m22 8-6 4 6 4V8Z" />
         <rect width="14" height="12" x="2" y="6" rx="2" ry="2" />
+      </>
+    ),
+    wifi: (
+      <>
+        <path d="M5 13a10 10 0 0 1 14 0" />
+        <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+        <path d="M2 8.82a15 15 0 0 1 20 0" />
+        <line x1="12" x2="12.01" y1="20" y2="20" />
+      </>
+    ),
+    wifiOff: (
+      <>
+        <path d="M2 2 22 22" />
+        <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+        <path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+        <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" />
+        <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" />
+        <path d="M5 13a10 10 0 0 1 5.24-2.76" />
+        <line x1="12" x2="12.01" y1="20" y2="20" />
       </>
     ),
     x: (
