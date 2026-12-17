@@ -53,6 +53,11 @@
   a {
     cursor: pointer;
   }
+
+  :focus-visible {
+    outline: 3px solid #facc15;
+    outline-offset: 3px;
+  }
 }
 
 @layer utilities {
@@ -66,7 +71,7 @@
   .button-focus:focus-visible,
   .login-focus:focus-visible {
     outline: 3px solid #facc15;
-    outline-offset: 2px;
+    outline-offset: 3px;
     box-shadow: 0 0 0 2px #2d1d1b;
   }
 
@@ -221,12 +226,52 @@
   animation: statusPulseRing 2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+/* Sprint 4 — Superficies, cuadrícula responsiva y spinner AV */
+.room-s4-bg {
+  background-color: #faf4ee;
+  color: #2d1d1b;
+}
+
+.room-camera-off-surface {
+  background: radial-gradient(circle at 50% 42%, #faf1eb 0%, #eed7cd 100%);
+}
+
+.room-participants-grid-multi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+@keyframes roomAvSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.room-av-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .room-av-spinner {
+    animation: roomAvSpin 1s linear infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-message-in,
   .animate-participant-in,
   .animate-soft-float,
   .animate-new-messages-pill,
-  .animate-status-ping {
+  .animate-status-ping,
+  .room-av-spinner {
     animation: none !important;
   }
 }

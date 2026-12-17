@@ -1,10 +1,10 @@
-# 4. Documentación de Eventos en Tiempo Real (Socket.IO y WebRTC)
+# 4. Documentación de Eventos en Tiempo Real (Socket.IO y WebRTC — Sprint 4)
 
-Especificación técnica del servicio `backend-realtime` (**Node.js + TypeScript + Socket.IO**) para mensajería síncrona (`TS-02`) y señalización WebRTC con `simple-peer` y servidor STUN/TURN ExpressTURN (`TS-03`).
+Especificación técnica actualizada del servicio `backend-realtime` (**Node.js + TypeScript + Socket.IO**) para mensajería síncrona (`TS-02`, `US-10`, `US-11`) y señalización **WebRTC P2P nativa (`RTCPeerConnection`)** con servidores **STUN/TURN** configurados mediante variables de entorno (`TS-03`, `US-09`, `US-12`, `US-13`).
 
 ---
 
-## 1. Conexión y Handshake
+## 1. Conexión, Autenticación e Infraestructura ICE
 
 - **URL del Servidor Realtime:** definida en `VITE_REALTIME_URL` (puerto `4001` en local / servicio Docker en Render).
 - **Autenticación en Handshake (TS-02):**
@@ -15,34 +15,71 @@ Especificación técnica del servicio `backend-realtime` (**Node.js + TypeScript
     },
   });
   ```
+- **Configuración ICE autenticada (`TS-03`):**
+  - `GET /api/ice-servers` (disponible en `backend-realtime` y en `backend-api` con documentación Swagger `/api-docs`), protegido con `Authorization: Bearer <token>`.
+  - Lee `STUN_URL` / `STUN_SERVER_URL`, `TURN_URL` / `TURN_SERVER_URL`, `TURN_USERNAME` y `TURN_CREDENTIAL` desde variables de entorno (nunca hardcodeadas).
+  - También se entrega `iceServers` en el `ack` de `join-room`.
 
 ---
 
-## 2. Catálogo de Eventos de Sala y Presencia (Socket.IO)
+## 2. Diagrama de Conexión de Participantes (WebRTC Mesh P2P)
 
-| Evento | Dirección | Payload | Descripción |
-| :--- | :---: | :--- | :--- |
-| `room:join` | Cliente $\rightarrow$ Servidor | `{ roomId: string, displayName: string }` | Une el socket a la sala indicada y notifica a los demás participantes. |
-| `room:user-joined` | Servidor $\rightarrow$ Sala | `{ socketId: string, displayName: string, joinedAt: string }` | Notifica a los miembros actuales que un nuevo estudiante ingresó (permite iniciar negociación WebRTC y anunciar por `aria-live`). |
-| `room:leave` | Cliente $\rightarrow$ Servidor | `{ roomId: string }` | Retira al usuario de la sala y cierra sus flujos asociados. |
-| `room:user-left` | Servidor $\rightarrow$ Sala | `{ socketId: string, displayName: string }` | Informa a la sala para limpiar el elemento `<video>` del par desconectado. |
+```mermaid
+flowchart LR
+  subgraph Sala["Sala de Estudio (roomId)"]
+    P1["Participante 1 (Wi-Fi)"]
+    P2["Participante 2 (Datos móviles)"]
+    P3["Participante 3 (Red universitaria)"]
+  end
+
+  RT["backend-realtime\n(Socket.IO Signaling + Estado AV en memoria)"]
+  ICE["Servidores STUN / TURN\n(Variables de entorno)"]
+
+  P1 <-->|"join-room, webrtc:offer/answer/ice-candidate, room:av-state-change"| RT
+  P2 <-->|"join-room, webrtc:offer/answer/ice-candidate, room:av-state-change"| RT
+  P3 <-->|"join-room, webrtc:offer/answer/ice-candidate, room:av-state-change"| RT
+
+  P1 <-->|"Audio/Video P2P (SRTP) vía STUN/TURN"| P2
+  P2 <-->|"Audio/Video P2P (SRTP) vía STUN/TURN"| P3
+  P1 <-->|"Audio/Video P2P (SRTP) vía STUN/TURN"| P3
+
+  P1 -. "Candidatos ICE" .-> ICE
+  P2 -. "Candidatos ICE" .-> ICE
+  P3 -. "Candidatos ICE" .-> ICE
+```
 
 ---
 
-## 3. Catálogo de Eventos de Chat en Tiempo Real (`T2`)
+## 3. Catálogo de Eventos de Sala, Presencia y Estado AV (`US-09`, `US-13`)
 
 | Evento | Dirección | Payload | Descripción |
 | :--- | :---: | :--- | :--- |
-| `chat:message` | Cliente $\rightarrow$ Servidor | `{ roomId: string, content: string, senderName: string }` | Envía un mensaje de texto a la sala. El servidor lo persiste en Firestore (`messages`) y lo retransmite. |
-| `chat:message` | Servidor $\rightarrow$ Sala | `{ id: string, roomId: string, content: string, senderName: string, createdAt: string }` | Entregado en tiempo real a todos los miembros conectados a `roomId`. |
+| `join-room` *(alias `room:join`)* | Cliente $\rightarrow$ Servidor | `{ roomId, displayName?, role?, devices? }` | Suscribe el socket a `roomId`, inicializa su estado AV en memoria `{ userId, socketId, username, name, avatar, role, devices: { audio: false, video: false } }` y responde con la lista de participantes + sus estados AV actuales (llegada tardía) e `iceServers`. |
+| `room:participants` | Servidor $\rightarrow$ Sala | `{ roomId, participants: RoomParticipant[] }` | Lista sincronizada en tiempo real de todos los participantes conectados en `roomId` con su estado de micrófono y cámara. |
+| `room:user-joined` | Servidor $\rightarrow$ Sala | `{ roomId, socketId, userId, username, name, avatar, role, devices, joinedAt }` | Notifica a los demás participantes el ingreso para iniciar negociación P2P y anunciar por `aria-live="polite"`. |
+| `leave-room` / `disconnect` | Cliente $\rightarrow$ Servidor | `{ roomId }` | Retira al participante del estado en memoria de la sala, emite `room:user-left` y actualiza `room:participants`. |
+| `room:user-left` | Servidor $\rightarrow$ Sala | `{ roomId, socketId, userId, displayName, leftAt }` | Indica a los demás cerrar la `RTCPeerConnection` y retirar al usuario de la cuadrícula. |
+| `room:av-state-change` | Cliente $\rightarrow$ Servidor $\rightarrow$ Sala | `{ roomId?, audio: boolean, video: boolean }` | Actualiza el estado AV en memoria de la sala y lo difunde al resto de participantes al instante. |
 
 ---
 
-## 4. Catálogo de Eventos de Señalización WebRTC y Media (`T3` y `T4`)
+## 4. Catálogo de Señalización WebRTC (`TS-03`, `US-12`)
 
-La transmisión de audio, video y pantalla utiliza una topología **Mesh P2P** con `simple-peer` apoyada en servidores ICE (**STUN/TURN de ExpressTURN** configurados por variables de entorno).
+El servidor retransmite ofertas, respuestas y candidatos ICE validando que emisor y destinatario compartan la misma sala, **sin almacenar medios**.
 
 | Evento | Dirección | Payload | Descripción |
 | :--- | :---: | :--- | :--- |
-| `webrtc:signal` | Cliente A $\rightarrow$ Servidor $\rightarrow$ Cliente B | `{ targetSocketId: string, senderSocketId: string, signal: SignalData }` | Intercambia ofertas/respuestas **SDP** y candidatos **ICE** entre dos pares específicos de la sala. |
-| `media:state-change` | Cliente $\rightarrow$ Servidor $\rightarrow$ Sala | `{ roomId: string, audioEnabled: boolean, videoEnabled: boolean, screenSharing: boolean }` | Sincroniza en la interfaz y en los anuncios de lector de pantalla si un compañero silenció su micrófono, apagó su cámara o inició compartición de pantalla. |
+| `webrtc:offer` | Par A $\rightarrow$ Servidor $\rightarrow$ Par B | `{ roomId?, to, offer }` $\rightarrow$ `{ from, fromUserId, roomId, offer }` | Envía oferta SDP mediante negociación perfecta (*Perfect Negotiation*) y transceivers `sendrecv` pre-asignados para evitar caídas al prender/apagar micrófono o cámara. |
+| `webrtc:answer` | Par B $\rightarrow$ Servidor $\rightarrow$ Par A | `{ roomId?, to, answer }` $\rightarrow$ `{ from, fromUserId, roomId, answer }` | Envía respuesta SDP al par iniciador. |
+| `webrtc:ice-candidate` | Par A $\leftrightarrow$ Servidor $\leftrightarrow$ Par B | `{ roomId?, to, candidate }` $\rightarrow$ `{ from, fromUserId, roomId, candidate }` | Intercambia candidatos ICE (STUN/TURN) para establecer conexión P2P directa o mediante relay TURN. |
+
+---
+
+## 5. Catálogo de Eventos de Chat y Ciclo de Vida de Sala (`US-07`, `US-10`, `US-11`)
+
+| Evento | Dirección | Payload | Descripción |
+| :--- | :---: | :--- | :--- |
+| `chat:message` | Cliente $\rightarrow$ Servidor $\rightarrow$ Sala | `{ roomId, content, senderName? }` | Persiste en Cloud Firestore (`messages`) y difunde exclusivamente en `roomId`. |
+| `chat:typing` | Cliente $\rightarrow$ Servidor $\rightarrow$ Sala | `{ roomId, isTyping }` | Indicador «escribiendo…» aislado por sala. |
+| `room:pin-message` / `room:pinned-updated` | Cliente $\rightarrow$ Servidor $\rightarrow$ Sala | `{ roomId, message }` | Fija o desfija un mensaje destacado en la sala. |
+| `room:updated` / `room:deleted` | Servidor $\rightarrow$ Sala | `{ roomId, name/message }` | Sincroniza edición o eliminación de sala ejecutada por el anfitrión desde `backend-api`. |

@@ -18,17 +18,25 @@ import {
   RoomRealtimeClient,
   SocketConnectionStatus,
 } from "../services/realtime";
+import { useRoomAv } from "../hooks/useRoomAv";
 import { UserProfile } from "../types/auth";
 import {
   ChatMessage,
   PinnedMessage,
   Room,
+  RoomAvDevices,
   RoomMemberProfile,
   RoomParticipant,
+  RoomParticipantRole,
 } from "../types/room";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { PostLoginHeader } from "../components/layout/PostLoginHeader";
 import { EditRoomModal } from "../components/rooms/EditRoomModal";
+import {
+  LiveGridParticipant,
+  ParticipantVideoCard,
+} from "../components/rooms/ParticipantVideoCard";
+import { RoomDeviceIcon } from "../components/rooms/RoomDeviceIcon";
 import { Alert, AlertVariant } from "../components/ui/Alert";
 import { AvatarBadgeContent } from "../components/ui/AvatarBadge";
 import { Button } from "../components/ui/Button";
@@ -39,18 +47,7 @@ import { Toast, ToastVariant } from "../components/ui/Toast";
 
 type RoomLoadStatus = "loading" | "ready" | "not_found" | "error";
 type MessagesLoadStatus = "idle" | "loading" | "ready" | "error";
-type MobileSectionTab = "chat" | "participants" | "actions";
-
-interface UnifiedRoomMember {
-  uid: string;
-  fullName: string;
-  username: string | null;
-  avatar: string | null;
-  isHost: boolean;
-  isSelf: boolean;
-  isOnline: boolean;
-  isTyping: boolean;
-}
+type MobilePanelTab = "live" | "chat";
 
 const MAX_MESSAGE_LENGTH = 2000;
 const SCROLL_BOTTOM_THRESHOLD_PX = 64;
@@ -73,49 +70,6 @@ const STUDY_EMOJIS = [
   "🔥",
   "✅",
 ] as const;
-
-function formatElapsedTime(totalSeconds: number): string {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  const hrs = Math.floor(mins / 60);
-  if (hrs > 0) {
-    const remMins = mins % 60;
-    return `${String(hrs).padStart(2, "0")}:${String(remMins).padStart(
-      2,
-      "0"
-    )}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function formatCreatedLabel(isoDate?: string): string {
-  if (!isoDate) return "";
-  try {
-    const date = new Date(isoDate);
-    const now = new Date();
-    const isToday =
-      date.getDate() === now.getDate() &&
-      date.getMonth() === now.getMonth() &&
-      date.getFullYear() === now.getFullYear();
-
-    if (isToday) {
-      const timeStr = new Intl.DateTimeFormat("es-CO", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(date);
-      return `Hoy, ${timeStr}`;
-    }
-
-    return new Intl.DateTimeFormat("es-CO", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-  } catch {
-    return "";
-  }
-}
 
 function formatMessageTime(isoDate?: string): string {
   if (!isoDate) return "";
@@ -163,68 +117,21 @@ function mergeMessagesChronologically(
   );
 }
 
-function deduplicateParticipantsByUid(
+function normalizeParticipantsBySocket(
   list: RoomParticipant[]
 ): RoomParticipant[] {
-  const byUid = new Map<string, RoomParticipant>();
+  const bySocket = new Map<string, RoomParticipant>();
   for (const participant of list) {
-    if (!participant?.uid) continue;
-    byUid.set(participant.uid, participant);
+    if (!participant?.socketId) continue;
+    bySocket.set(participant.socketId, {
+      ...participant,
+      devices: {
+        audio: Boolean(participant.devices?.audio),
+        video: Boolean(participant.devices?.video),
+      },
+    });
   }
-  return Array.from(byUid.values());
-}
-
-function StudyPairIllustration() {
-  return (
-    <svg
-      width="84"
-      height="58"
-      viewBox="0 0 84 58"
-      fill="none"
-      aria-hidden="true"
-      focusable="false"
-      className="shrink-0"
-    >
-      <rect x="6" y="42" width="72" height="10" rx="5" fill="#F2E2D7" />
-      {/* Estudiante 1 */}
-      <circle cx="28" cy="18" r="8" fill="#D98B73" />
-      <path
-        d="M20 17C20 12 24 9 28 9C32 9 36 12 36 17C34 14 23 14 20 17Z"
-        fill="#2D1D1B"
-      />
-      <path
-        d="M17 42C17 33 21.5 28 28 28C34.5 28 39 33 39 42H17Z"
-        fill="#D32F2F"
-      />
-      {/* Estudiante 2 */}
-      <circle cx="56" cy="19" r="7.5" fill="#E3A189" />
-      <path
-        d="M48.5 18C48.5 13 52 10 56 10C60 10 63.5 13 63.5 18C61.5 15 50.5 15 48.5 18Z"
-        fill="#3F2B27"
-      />
-      <path
-        d="M46 42C46 33.5 50 29 56 29C62 29 66 33.5 66 42H46Z"
-        fill="#14533C"
-      />
-      {/* Cuaderno / Laptop */}
-      <rect
-        x="34"
-        y="34"
-        width="17"
-        height="11"
-        rx="2.5"
-        fill="#FFFDFB"
-        stroke="#2D1D1B"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M38 38H47M38 41.5H44"
-        stroke="#D32F2F"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+  return Array.from(bySocket.values());
 }
 
 function RoomPageSkeleton() {
@@ -234,21 +141,54 @@ function RoomPageSkeleton() {
       aria-live="polite"
       aria-busy="true"
       aria-label="Cargando sala de estudio"
-      className="grid animate-pulse gap-5 lg:grid-cols-12"
+      className="grid animate-pulse gap-4 lg:h-[calc(100dvh-160px)] lg:min-h-[620px] lg:grid-cols-[minmax(0,1fr)_minmax(350px,30%)] xl:gap-[20px]"
     >
       <span className="sr-only">Cargando los detalles de la sala...</span>
       <div
         aria-hidden="true"
-        className="h-[580px] rounded-[22px] border border-[#EAE0D8] bg-white p-6 lg:col-span-3"
-      />
+        className="flex flex-col gap-4 rounded-[24px] border border-[#EFE3DD] bg-[#FFFDFB] p-5 shadow-[0_10px_30px_rgba(74,42,34,0.06)]"
+      >
+        <div className="h-5 w-32 rounded-full bg-[#EFE3DD]" />
+        <div className="grid flex-1 grid-cols-1 gap-3 rounded-[16px] bg-[#F8EEE8] p-4 sm:grid-cols-2">
+          <div className="aspect-video rounded-[16px] bg-[#EFE3DD]" />
+          <div className="aspect-video rounded-[16px] bg-[#EFE3DD]" />
+        </div>
+        <div className="flex gap-2.5">
+          <div className="h-11 w-40 rounded-full bg-[#EFE3DD]" />
+          <div className="h-11 w-36 rounded-full bg-[#EFE3DD]" />
+        </div>
+      </div>
       <div
         aria-hidden="true"
-        className="h-[580px] rounded-[22px] border border-[#EAE0D8] bg-white p-6 lg:col-span-6"
+        className="rounded-[24px] border border-[#EFE3DD] bg-[#FFFFFF] p-5 shadow-[0_10px_30px_rgba(74,42,34,0.06)]"
       />
+    </div>
+  );
+}
+
+function VideoGridSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label="Cargando participantes en vivo"
+      className="mx-auto grid w-full max-w-[560px] animate-pulse grid-cols-1 gap-[12px]"
+    >
+      <span className="sr-only">Conectando con los participantes de la sala…</span>
       <div
         aria-hidden="true"
-        className="h-[580px] rounded-[22px] border border-[#EAE0D8] bg-white p-6 lg:col-span-3"
-      />
+        className="overflow-hidden rounded-[16px] border border-[#EFE3DD] bg-[#FFFDFB] shadow-sm"
+      >
+        <div className="aspect-video w-full bg-[#EFE3DD]/80" />
+        <div className="space-y-2 p-[14px]">
+          <div className="h-4 w-36 rounded bg-[#EFE3DD]" />
+          <div className="flex gap-2">
+            <div className="h-6 w-28 rounded-full bg-[#F5EBE6]" />
+            <div className="h-6 w-28 rounded-full bg-[#F5EBE6]" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -269,13 +209,13 @@ function ChatHistorySkeleton() {
           aria-hidden="true"
           className={`flex animate-pulse ${isOwn ? "justify-end" : "justify-start"}`}
         >
-          <div className="w-3/4 max-w-xs space-y-2 rounded-2xl border border-[#EAE0D8] bg-white p-3.5">
+          <div className="w-4/5 max-w-xs space-y-2 rounded-2xl border border-[#EFE3DD] bg-[#FFFDFB] p-3.5">
             <div className="flex items-center justify-between gap-3">
-              <div className="h-3.5 w-24 rounded bg-[#EFE5DE]" />
-              <div className="h-3 w-10 rounded bg-[#F5EDE7]" />
+              <div className="h-3.5 w-24 rounded bg-[#EFE3DD]" />
+              <div className="h-3 w-10 rounded bg-[#F5EBE6]" />
             </div>
-            <div className="h-4 w-full rounded bg-[#F2E9E2]" />
-            <div className="h-4 w-2/3 rounded bg-[#F7F1EC]" />
+            <div className="h-4 w-full rounded bg-[#F5EBE6]" />
+            <div className="h-4 w-2/3 rounded bg-[#F8EEE8]" />
           </div>
         </div>
       ))}
@@ -314,10 +254,13 @@ export function RoomPage({
   );
   const [errorMessage, setErrorMessage] = useState("");
 
-  // Temporizador de sesión (como en el encabezado del diseño)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-  // Estado de Socket.IO, miembros conocidos (online + desconectados) y escritura
+  // Estado de Socket.IO, presencia AV y escritura
+  const [realtimeClient, setRealtimeClient] =
+    useState<RoomRealtimeClient | null>(null);
+  const [localSocketId, setLocalSocketId] = useState<string | null>(null);
+  const [iceServersFromJoin, setIceServersFromJoin] = useState<
+    RTCIceServer[] | null
+  >(null);
   const [connectionStatus, setConnectionStatus] =
     useState<SocketConnectionStatus>("connecting");
   const [connectionDetail, setConnectionDetail] = useState("");
@@ -327,6 +270,10 @@ export function RoomPage({
   const [knownMembers, setKnownMembers] = useState<RoomMemberProfile[]>([]);
   const [hasSyncedPresence, setHasSyncedPresence] = useState(false);
   const [typingUids, setTypingUids] = useState<Record<string, string>>({});
+
+  // Control global de audio de los demás participantes (WCAG S4-C09)
+  const [remoteVolume, setRemoteVolume] = useState(1);
+  const [remoteAudioMuted, setRemoteAudioMuted] = useState(false);
 
   // Mensajes fijados
   const [pinnedMessage, setPinnedMessage] = useState<PinnedMessage | null>(
@@ -347,15 +294,15 @@ export function RoomPage({
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
   const [unreadMobileChatCount, setUnreadMobileChatCount] = useState(0);
 
-  // Herramientas de la barra del compositor (emojis y añadir recurso)
+  // Herramientas del compositor de chat
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [resourcePopoverOpen, setResourcePopoverOpen] = useState(false);
   const [resourceTitle, setResourceTitle] = useState("");
   const [resourceUrl, setResourceUrl] = useState("");
   const [resourceError, setResourceError] = useState("");
 
-  // Pestaña activa en móvil (< lg)
-  const [mobileTab, setMobileTab] = useState<MobileSectionTab>("chat");
+  // Pestaña activa en móvil (< lg): «En vivo (N)» y «Chat»
+  const [mobileTab, setMobileTab] = useState<MobilePanelTab>("live");
 
   // Modales de anfitrión (US-07)
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -373,21 +320,27 @@ export function RoomPage({
 
   // Referencias
   const realtimeClientRef = useRef<RoomRealtimeClient | null>(null);
+  const liveDevicesBridgeRef = useRef<RoomAvDevices>({
+    audio: false,
+    video: false,
+  });
+  const stopAvCleanupRef = useRef<() => void>(() => {});
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const deleteBtnRef = useRef<HTMLButtonElement>(null);
   const tabButtonRefs = useRef<
-    Record<MobileSectionTab, HTMLButtonElement | null>
+    Record<MobilePanelTab, HTMLButtonElement | null>
   >({
+    live: null,
     chat: null,
-    participants: null,
-    actions: null,
   });
 
   const isAtBottomRef = useRef(true);
-  const mobileTabRef = useRef<MobileSectionTab>("chat");
+  const mobileTabRef = useRef<MobilePanelTab>("live");
   mobileTabRef.current = mobileTab;
+  const onlineParticipantsRef = useRef<RoomParticipant[]>([]);
+  onlineParticipantsRef.current = onlineParticipants;
   const deletingBySelfRef = useRef(false);
   const handledDeletionRef = useRef(false);
   const copyIdTimerRef = useRef<number | null>(null);
@@ -406,8 +359,9 @@ export function RoomPage({
   }, [user.firstName, user.lastName, user.username]);
 
   const userDisplayName = useMemo(() => {
+    if (userFullName.trim()) return userFullName.trim();
     if (user.username?.trim()) return user.username.trim();
-    return userFullName;
+    return "Estudiante";
   }, [user.username, userFullName]);
   const userDisplayNameRef = useRef(userDisplayName);
   userDisplayNameRef.current = userDisplayName;
@@ -424,16 +378,6 @@ export function RoomPage({
     };
   }, []);
 
-  // Cronómetro de sesión en vivo
-  useEffect(() => {
-    if (status !== "ready" || !room?.id) return;
-    setElapsedSeconds(0);
-    const interval = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [status, room?.id]);
-
   const showToast = useCallback(
     (message: string, variant: ToastVariant = "success") => {
       setToastVariant(variant);
@@ -442,7 +386,7 @@ export function RoomPage({
     []
   );
 
-  // Anuncio aria-live="polite" para mensajes nuevos sin robar el foco (S3-C09)
+  // Anuncio aria-live="polite" para mensajes nuevos sin robar el foco
   const announceChatPolite = useCallback((text: string) => {
     setChatLiveAnnouncement("");
     window.requestAnimationFrame(() => {
@@ -452,7 +396,7 @@ export function RoomPage({
     });
   }, []);
 
-  // Anuncio aria-live="polite" para presencia y estado de la sala sin robar el foco
+  // Anuncio aria-live="polite" para presencia y estado AV sin robar el foco
   const announceStatusPolite = useCallback((text: string) => {
     setStatusLiveAnnouncement("");
     window.requestAnimationFrame(() => {
@@ -600,7 +544,7 @@ export function RoomPage({
   // 2. Actualizar <title> accesible (WCAG 2.4.2)
   useEffect(() => {
     if (room?.name) {
-      document.title = `Chat de ${room.name} | StudyRoom`;
+      document.title = `${room.name} | StudyRoom`;
     } else if (status === "not_found") {
       document.title = "Sala no encontrada | StudyRoom";
     } else {
@@ -654,8 +598,11 @@ export function RoomPage({
   );
 
   const canonicalRoomId = status === "ready" && room ? room.id : null;
+  const isHost = Boolean(room && room.hostId === user.uid);
   const roomHostIdRef = useRef<string>("");
   roomHostIdRef.current = room?.hostId || "";
+  const isHostRef = useRef(isHost);
+  isHostRef.current = isHost;
 
   useEffect(() => {
     if (!canonicalRoomId) return;
@@ -667,19 +614,34 @@ export function RoomPage({
     void loadInitialMessages(canonicalRoomId, false);
   }, [canonicalRoomId, loadInitialMessages]);
 
-  // 4. Conexión Socket.IO con reconexión automática, presencia, typing y mensajes fijados
+  // 4. Conexión Socket.IO con presencia AV, señalización WebRTC, chat y ciclo de vida
   useEffect(() => {
-    if (!canonicalRoomId) return;
+    if (!canonicalRoomId) {
+      setRealtimeClient(null);
+      setLocalSocketId(null);
+      return;
+    }
 
     setOnlineParticipants([]);
     setHasSyncedPresence(false);
     setTypingUids({});
+    setIceServersFromJoin(null);
 
     const client = createRoomRealtimeClient({
       token: tokenRef.current,
       roomId: canonicalRoomId,
       displayName: userDisplayNameRef.current,
+      role: isHostRef.current ? "Anfitrión" : "Invitado",
+      getCurrentDevices: () => liveDevicesBridgeRef.current,
       callbacks: {
+        onConnected: (socketId) => {
+          if (!mountedRef.current) return;
+          setLocalSocketId(socketId);
+        },
+        onIceServers: (servers) => {
+          if (!mountedRef.current) return;
+          setIceServersFromJoin(servers);
+        },
         onStatusChange: (nextStatus, detail) => {
           if (!mountedRef.current) return;
           setConnectionStatus((prev) => {
@@ -702,38 +664,50 @@ export function RoomPage({
           if (!mountedRef.current) return;
           if (payload.roomId.trim() !== canonicalRoomId.trim()) return;
           const nextOnline = Array.isArray(payload.participants)
-            ? deduplicateParticipantsByUid(payload.participants)
+            ? normalizeParticipantsBySocket(payload.participants)
             : [];
           setOnlineParticipants(nextOnline);
           setHasSyncedPresence(true);
 
-          // Asegura que todos los participantes conectados queden registrados en la lista persistente de miembros
           for (const p of nextOnline) {
             upsertKnownMember({
               uid: p.uid,
               fullName: p.name || p.displayName,
               username: p.username,
               avatar: p.avatar || p.picture,
-              isHost: p.uid === roomHostIdRef.current,
+              isHost: p.isHost ?? p.uid === roomHostIdRef.current,
             });
           }
         },
         onUserJoined: (payload) => {
           if (!mountedRef.current) return;
           if (payload.roomId.trim() !== canonicalRoomId.trim()) return;
+          const joinedName =
+            payload.name?.trim() ||
+            payload.displayName?.trim() ||
+            payload.username?.trim() ||
+            "Estudiante";
+
           upsertKnownMember({
             uid: payload.uid,
-            fullName: payload.name || payload.displayName,
+            fullName: joinedName,
             username: payload.username,
             avatar: payload.avatar || payload.picture,
-            isHost: payload.uid === roomHostIdRef.current,
+            isHost: payload.isHost ?? payload.uid === roomHostIdRef.current,
           });
-          if (payload.uid === user.uid) return;
-          announceStatusPolite(`${payload.displayName} se unió a la sala.`);
+
+          if (payload.socketId === client.getSocketId()) return;
+          announceStatusPolite(`${joinedName} se unió a la sala.`);
         },
         onUserLeft: (payload) => {
           if (!mountedRef.current) return;
           if (payload.roomId.trim() !== canonicalRoomId.trim()) return;
+          const leftName =
+            payload.name?.trim() ||
+            payload.displayName?.trim() ||
+            payload.username?.trim() ||
+            "Estudiante";
+
           setOnlineParticipants((prev) =>
             prev.filter((p) => p.socketId !== payload.socketId)
           );
@@ -743,8 +717,54 @@ export function RoomPage({
             delete next[payload.uid];
             return next;
           });
-          if (payload.uid === user.uid) return;
-          announceStatusPolite(`${payload.displayName} se desconectó de la sala.`);
+
+          if (payload.socketId === client.getSocketId()) return;
+          announceStatusPolite(`${leftName} salió de la sala.`);
+        },
+        onAvStateChange: (payload) => {
+          if (!mountedRef.current) return;
+          if (payload.roomId.trim() !== canonicalRoomId.trim()) return;
+
+          const nextAudio = Boolean(payload.devices?.audio);
+          const nextVideo = Boolean(payload.devices?.video);
+          const prevParticipant = onlineParticipantsRef.current.find(
+            (p) => p.socketId === payload.socketId
+          );
+
+          const actorName =
+            prevParticipant?.name?.trim() ||
+            prevParticipant?.displayName?.trim() ||
+            payload.name?.trim() ||
+            payload.displayName?.trim() ||
+            payload.username?.trim() ||
+            "Participante";
+
+          const prevAudio = Boolean(prevParticipant?.devices?.audio);
+          const prevVideo = Boolean(prevParticipant?.devices?.video);
+
+          setOnlineParticipants((prev) =>
+            prev.map((p) =>
+              p.socketId === payload.socketId
+                ? { ...p, devices: { audio: nextAudio, video: nextVideo } }
+                : p
+            )
+          );
+
+          if (payload.socketId !== client.getSocketId()) {
+            if (prevAudio !== nextAudio) {
+              announceStatusPolite(
+                nextAudio
+                  ? `${actorName} activó el micrófono.`
+                  : `${actorName} silenció el micrófono.`
+              );
+            } else if (prevVideo !== nextVideo) {
+              announceStatusPolite(
+                nextVideo
+                  ? `${actorName} encendió la cámara.`
+                  : `${actorName} apagó la cámara.`
+              );
+            }
+          }
         },
         onTyping: (payload) => {
           if (!mountedRef.current) return;
@@ -789,7 +809,7 @@ export function RoomPage({
             });
           }
 
-          // WCAG 2.2 AA (S3-C09): orden exacto autor, hora y texto sin mover el foco
+          // WCAG 2.2 AA: autor, hora y texto sin mover el foco
           const author = resolveMessageAuthor(incoming);
           const timeText = formatMessageTime(incoming.createdAt);
           announceChatPolite(`${author}, ${timeText}: ${incoming.content}`);
@@ -838,8 +858,10 @@ export function RoomPage({
           if (payload.roomId.trim() !== canonicalRoomId.trim()) return;
           if (deletingBySelfRef.current || handledDeletionRef.current) return;
           handledDeletionRef.current = true;
+          stopAvCleanupRef.current();
           realtimeClientRef.current?.disconnect();
           realtimeClientRef.current = null;
+          setRealtimeClient(null);
           const notice = payload.message || "El anfitrión eliminó la sala.";
           onRoomDeletedNoticeRef.current?.(
             payload.roomName ? `${notice} ("${payload.roomName}")` : notice,
@@ -857,12 +879,15 @@ export function RoomPage({
     });
 
     realtimeClientRef.current = client;
+    setRealtimeClient(client);
 
     return () => {
       client.disconnect();
       if (realtimeClientRef.current === client) {
         realtimeClientRef.current = null;
       }
+      setRealtimeClient(null);
+      setLocalSocketId(null);
     };
   }, [
     canonicalRoomId,
@@ -879,6 +904,128 @@ export function RoomPage({
   useEffect(() => {
     realtimeClientRef.current?.updateToken(token);
   }, [token]);
+
+  // Participantes remotos para el motor WebRTC P2P
+  const remoteParticipantsForAv = useMemo(() => {
+    if (!localSocketId) return [];
+    return onlineParticipants.filter(
+      (p) => Boolean(p.socketId) && p.socketId !== localSocketId
+    );
+  }, [onlineParticipants, localSocketId]);
+
+  // 5. Motor WebRTC real (TS-03, US-12, US-13)
+  const roomAv = useRoomAv({
+    roomId: canonicalRoomId,
+    token,
+    realtimeClient,
+    localSocketId,
+    remoteParticipants: remoteParticipantsForAv,
+    iceServersFromJoin,
+    onAnnounce: announceStatusPolite,
+  });
+
+  liveDevicesBridgeRef.current = roomAv.devices;
+  stopAvCleanupRef.current = roomAv.stopAllMediaAndConnections;
+
+  // Mapa rápido de perfiles conocidos para enriquecer nombres/avatares en chat y cuadrícula
+  const knownMembersByUid = useMemo(() => {
+    const map = new Map<string, RoomMemberProfile>();
+    for (const member of knownMembers) {
+      map.set(member.uid, member);
+    }
+    return map;
+  }, [knownMembers]);
+
+  // Lista ordenada para la cuadrícula «En vivo» (yo primero, luego anfitrión, luego alfabético)
+  const liveParticipants: LiveGridParticipant[] = useMemo(() => {
+    if (!room) return [];
+
+    const items: LiveGridParticipant[] = [];
+    let selfIncluded = false;
+
+    for (const p of onlineParticipants) {
+      const isSelf = localSocketId
+        ? p.socketId === localSocketId
+        : !selfIncluded && p.uid === user.uid;
+
+      if (isSelf) {
+        selfIncluded = true;
+      }
+
+      const memberProfile = knownMembersByUid.get(p.uid);
+      const participantIsHost = Boolean(
+        p.isHost ?? p.uid === room.hostId
+      );
+      const role: RoomParticipantRole = participantIsHost
+        ? "Anfitrión"
+        : "Invitado";
+
+      const resolvedName = isSelf
+        ? userFullName
+        : p.name?.trim() ||
+          memberProfile?.fullName?.trim() ||
+          p.displayName?.trim() ||
+          p.username?.trim() ||
+          "Estudiante";
+
+      items.push({
+        socketId: p.socketId,
+        uid: p.uid,
+        name: resolvedName,
+        username: p.username || memberProfile?.username || null,
+        avatar: isSelf
+          ? user.avatar || p.avatar || p.picture || null
+          : p.avatar || p.picture || memberProfile?.avatar || null,
+        role,
+        isHost: participantIsHost,
+        isSelf,
+        devices: isSelf
+          ? roomAv.devices
+          : {
+              audio: Boolean(p.devices?.audio),
+              video: Boolean(p.devices?.video),
+            },
+      });
+    }
+
+    if (!selfIncluded) {
+      const selfIsHost = room.hostId === user.uid;
+      items.unshift({
+        socketId: localSocketId || `local-${user.uid}`,
+        uid: user.uid,
+        name: userFullName,
+        username: user.username || null,
+        avatar: user.avatar || null,
+        role: selfIsHost ? "Anfitrión" : "Invitado",
+        isHost: selfIsHost,
+        isSelf: true,
+        devices: roomAv.devices,
+      });
+    }
+
+    items.sort((a, b) => {
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+      return a.name.localeCompare(b.name, "es");
+    });
+
+    return items;
+  }, [
+    room,
+    onlineParticipants,
+    localSocketId,
+    knownMembersByUid,
+    user.uid,
+    user.username,
+    user.avatar,
+    userFullName,
+    roomAv.devices,
+  ]);
+
+  const otherConnectedCount = useMemo(
+    () => liveParticipants.filter((p) => !p.isSelf).length,
+    [liveParticipants]
+  );
 
   // Emisión controlada del indicador de escritura (chat:typing)
   const notifyTypingActivity = (hasText: boolean) => {
@@ -906,7 +1053,7 @@ export function RoomPage({
     }
   };
 
-  // 5. Cargar mensajes anteriores (US-11 paginación con cursor `before`)
+  // 6. Cargar mensajes anteriores (US-11 paginación)
   const handleLoadOlderMessages = async () => {
     if (!room || !hasMoreMessages || loadingOlder || messages.length === 0) {
       return;
@@ -961,7 +1108,7 @@ export function RoomPage({
     }
   };
 
-  // 6. Enviar mensaje en tiempo real (Enter envía, Shift+Enter nueva línea, bloquea vacíos)
+  // 7. Enviar mensaje en tiempo real (Enter envía, Shift+Enter nueva línea, bloquea vacíos)
   const submitChatMessage = () => {
     if (!room || sendingMessage) return;
     const trimmed = draftMessage.trim();
@@ -1026,7 +1173,9 @@ export function RoomPage({
 
   const insertIntoDraft = (snippet: string) => {
     setDraftMessage((prev) => {
-      const next = prev ? `${prev}${prev.endsWith(" ") ? "" : " "}${snippet}` : snippet;
+      const next = prev
+        ? `${prev}${prev.endsWith(" ") ? "" : " "}${snippet}`
+        : snippet;
       return next.slice(0, MAX_MESSAGE_LENGTH);
     });
     if (chatInputError) setChatInputError("");
@@ -1109,18 +1258,37 @@ export function RoomPage({
     );
   };
 
-  // 7. Salir de la sala (emite leave-room y navega a /dashboard)
-  const handleLeaveRoom = () => {
-    notifyTypingActivity(false);
+  // 8. Limpieza completa de tracks, WebRTC y Socket.IO al salir o cerrar sesión
+  const stopAllMediaAndConnections = roomAv.stopAllMediaAndConnections;
+  const cleanupSessionResources = useCallback(() => {
+    if (isLocallyTypingRef.current && room) {
+      isLocallyTypingRef.current = false;
+      if (localTypingTimerRef.current) {
+        window.clearTimeout(localTypingTimerRef.current);
+      }
+      realtimeClientRef.current?.sendTyping(room.id, false);
+    }
+    stopAllMediaAndConnections();
     if (room && realtimeClientRef.current) {
       realtimeClientRef.current.leaveRoom(room.id);
       realtimeClientRef.current.disconnect();
       realtimeClientRef.current = null;
     }
+    setRealtimeClient(null);
+  }, [room, stopAllMediaAndConnections]);
+
+  // Botón «Salir» / «Salir de la sala» (sin modal): detiene tracks, cierra conexiones, emite salida y vuelve a /dashboard
+  const handleLeaveRoom = () => {
+    const leavingRoomName = room?.name || roomId;
+    cleanupSessionResources();
+    onRoomDeletedNotice?.(
+      `Saliste de la sala «${leavingRoomName}».`,
+      "info"
+    );
     navigateTo("/dashboard");
   };
 
-  // 8. Copiar ID / Copiar enlace directo
+  // 9. Copiar ID / Copiar enlace directo
   const handleCopyId = async () => {
     if (!room) return;
     const ok = await copyTextToClipboard(room.id);
@@ -1160,7 +1328,7 @@ export function RoomPage({
     }, 2500);
   };
 
-  // 9. Editar y eliminar sala (solo anfitrión — US-07)
+  // 10. Editar y eliminar sala (solo anfitrión — US-07)
   const handleRoomEdited = (updatedRoom: Room) => {
     setRoom(updatedRoom);
     setEditModalOpen(false);
@@ -1181,8 +1349,10 @@ export function RoomPage({
       if (!mountedRef.current) return;
       handledDeletionRef.current = true;
       const deletedName = room.name;
+      roomAv.stopAllMediaAndConnections();
       realtimeClientRef.current?.disconnect();
       realtimeClientRef.current = null;
+      setRealtimeClient(null);
       setDeleteModalOpen(false);
       onRoomDeletedNotice?.(
         `La sala "${deletedName}" fue eliminada correctamente.`,
@@ -1217,13 +1387,14 @@ export function RoomPage({
     }
   };
 
+  // Navegación por teclado en pestañas móviles (ArrowLeft, ArrowRight, Home, End)
   const handleMobileTabKeyDown = (
     e: KeyboardEvent<HTMLButtonElement>,
-    current: MobileSectionTab
+    current: MobilePanelTab
   ) => {
-    const order: MobileSectionTab[] = ["chat", "participants", "actions"];
+    const order: MobilePanelTab[] = ["live", "chat"];
     const idx = order.indexOf(current);
-    let nextTab: MobileSectionTab | null = null;
+    let nextTab: MobilePanelTab | null = null;
     if (e.key === "ArrowRight") {
       nextTab = order[(idx + 1) % order.length];
     } else if (e.key === "ArrowLeft") {
@@ -1243,126 +1414,17 @@ export function RoomPage({
     }
   };
 
-  const isHost = Boolean(room && room.hostId === user.uid);
-
-  // Lista unificada: TODOS los miembros de la sala (En línea + Desconectados siempre visibles)
-  const unifiedMembers: UnifiedRoomMember[] = useMemo(() => {
-    if (!room) return [];
-
-    const onlineByUid = new Map<string, RoomParticipant>();
-    for (const p of onlineParticipants) {
-      onlineByUid.set(p.uid, p);
-    }
-
-    const memberMap = new Map<string, UnifiedRoomMember>();
-
-    // 1. Miembros persistidos en la sala (anfitrión + todos los que se han unido)
-    for (const m of knownMembers) {
-      const online = onlineByUid.get(m.uid);
-      const isSelf = m.uid === user.uid;
-      const isOnline = hasSyncedPresence
-        ? Boolean(online)
-        : isSelf || Boolean(online);
-
-      memberMap.set(m.uid, {
-        uid: m.uid,
-        fullName:
-          online?.name || m.fullName || online?.displayName || m.username || "Estudiante",
-        username: online?.username || m.username || null,
-        avatar: online?.avatar || online?.picture || m.avatar || null,
-        isHost: m.uid === room.hostId,
-        isSelf,
-        isOnline,
-        isTyping: Boolean(typingUids[m.uid]) && isOnline,
-      });
-    }
-
-    // 2. Cualquier usuario conectado en vivo que aún no estuviera en knownMembers
-    for (const p of onlineParticipants) {
-      if (memberMap.has(p.uid)) continue;
-      const isSelf = p.uid === user.uid;
-      memberMap.set(p.uid, {
-        uid: p.uid,
-        fullName: p.name || p.displayName || p.username || "Estudiante",
-        username: p.username || null,
-        avatar: p.avatar || p.picture || null,
-        isHost: p.uid === room.hostId,
-        isSelf,
-        isOnline: true,
-        isTyping: Boolean(typingUids[p.uid]),
-      });
-    }
-
-    // 3. Garantiza que el usuario actual y el anfitrión siempre figuren
-    if (!memberMap.has(user.uid)) {
-      memberMap.set(user.uid, {
-        uid: user.uid,
-        fullName: userFullName,
-        username: user.username,
-        avatar: user.avatar || null,
-        isHost: room.hostId === user.uid,
-        isSelf: true,
-        isOnline: hasSyncedPresence ? onlineByUid.has(user.uid) : true,
-        isTyping: false,
-      });
-    }
-
-    if (room.hostId && !memberMap.has(room.hostId)) {
-      memberMap.set(room.hostId, {
-        uid: room.hostId,
-        fullName: room.hostUsername || "Anfitrión",
-        username: room.hostUsername || null,
-        avatar: null,
-        isHost: true,
-        isSelf: room.hostId === user.uid,
-        isOnline: onlineByUid.has(room.hostId),
-        isTyping: Boolean(typingUids[room.hostId]),
-      });
-    }
-
-    const list = Array.from(memberMap.values());
-    list.sort((a, b) => {
-      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
-      if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
-      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
-      return a.fullName.localeCompare(b.fullName, "es");
+  const handleToggleRemoteAudioMute = () => {
+    setRemoteAudioMuted((prev) => {
+      const next = !prev;
+      announceStatusPolite(
+        next
+          ? "Audio de los demás participantes silenciado."
+          : "Audio de los demás participantes activado."
+      );
+      return next;
     });
-
-    return list;
-  }, [
-    room,
-    knownMembers,
-    onlineParticipants,
-    hasSyncedPresence,
-    typingUids,
-    user.uid,
-    user.username,
-    user.avatar,
-    userFullName,
-  ]);
-
-  const membersByUid = useMemo(() => {
-    const map = new Map<string, UnifiedRoomMember>();
-    for (const m of unifiedMembers) {
-      map.set(m.uid, m);
-    }
-    return map;
-  }, [unifiedMembers]);
-
-  const onlineCount = useMemo(
-    () => unifiedMembers.filter((m) => m.isOnline).length,
-    [unifiedMembers]
-  );
-
-  const otherConnectedCount = useMemo(
-    () => unifiedMembers.filter((m) => m.isOnline && !m.isSelf).length,
-    [unifiedMembers]
-  );
-
-  const hostMember = useMemo(
-    () => (room ? membersByUid.get(room.hostId) : undefined),
-    [room, membersByUid]
-  );
+  };
 
   const typingNames = useMemo(() => Object.values(typingUids), [typingUids]);
 
@@ -1371,60 +1433,85 @@ export function RoomPage({
       case "connected":
         return {
           label: "Conectado",
-          className: "border-[#B7E7CF] bg-[#E6F7EF] text-[#14533C]",
+          className: "border-[#669681]/40 bg-[#E9F7EE] text-[#176044]",
           spinning: false,
         };
       case "reconnecting":
         return {
-          label: "Reconectando...",
-          className: "border-[#F5DFC6] bg-[#FEF3E6] text-[#7C4A15]",
+          label: "Reconectando…",
+          className: "border-[#E6B6AD] bg-[#FFF6F2] text-[#70524F]",
           spinning: true,
         };
       case "disconnected":
         return {
           label: "Desconectado",
-          className: "border-red-300 bg-red-50 text-red-800",
+          className: "border-[#E6B6AD] bg-[#FFF1EE] text-[#991B1B]",
           spinning: false,
         };
       default:
         return {
-          label: "Conectando...",
-          className: "border-[#F5DFC6] bg-[#FEF3E6] text-[#7C4A15]",
+          label: "Conectando…",
+          className: "border-[#EFE3DD] bg-[#F5EBE6] text-[#553B38]",
           spinning: true,
         };
     }
   }, [connectionStatus]);
 
-  const headerSessionSlot =
+  // Botón «Salir» / «Salir de la sala» en barra superior derecha, separado de los controles AV
+  const headerLeaveButton =
     status === "ready" && room ? (
-      <div className="flex items-center gap-2">
-        <span
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#F5DFC6] bg-[#FEF3E6] px-3 py-1.5 font-mono text-xs font-bold text-[#7C4A15]"
-          aria-label={`Duración de la sesión: ${formatElapsedTime(elapsedSeconds)}`}
-        >
-          <Icon name="clock" size={14} />
-          <span>{formatElapsedTime(elapsedSeconds)}</span>
-          <span className="font-sans font-semibold">· Sesión de grupo</span>
-        </span>
-      </div>
+      <button
+        type="button"
+        onClick={handleLeaveRoom}
+        title="Salir de la sala y volver al panel"
+        className="app-focus inline-flex min-h-[44px] items-center gap-2 rounded-[12px] border border-[#E6B6AD] bg-[#FFF6F2] px-[12px] text-[14px] leading-[20px] font-bold text-[#991B1B] transition-colors hover:bg-[#FFE9E2]"
+      >
+        <Icon name="doorOpen" size={16} />
+        <span className="lg:hidden">Salir</span>
+        <span className="hidden lg:inline">Salir de la sala</span>
+      </button>
     ) : undefined;
 
+  const sendDisabled =
+    !draftMessage.trim() || sendingMessage || connectionStatus !== "connected";
+
+  const avButtonClass = (kind: "audio" | "video") => {
+    const isPending = roomAv.pending[kind];
+    const isActive = roomAv.devices[kind];
+
+    if (isPending) {
+      return "app-focus inline-flex min-h-[44px] cursor-not-allowed items-center gap-[8px] rounded-full border border-[#CBB1A9] bg-[#F4EBE7] px-[16px] py-[6px] text-[14px] leading-[20px] font-bold text-[#70524F] transition-colors";
+    }
+    if (isActive) {
+      return "app-focus inline-flex min-h-[44px] items-center gap-[8px] rounded-full border border-[#669681] bg-[#E9F7EE] px-[16px] py-[6px] text-[14px] leading-[20px] font-bold text-[#176044] transition-colors hover:bg-[#D5ECDF]";
+    }
+    return "app-focus inline-flex min-h-[44px] items-center gap-[8px] rounded-full border border-[#CBB1A9] bg-[#FFFFFF] px-[16px] py-[6px] text-[14px] leading-[20px] font-bold text-[#2D1D1B] transition-colors hover:bg-[#FAF0EB]";
+  };
+
   return (
-    <div className="room-canvas-bg flex min-h-screen flex-col text-[#2D1D1B] selection:bg-[#D32F2F]/20">
+    <div className="room-s4-bg flex min-h-screen flex-col text-[#2D1D1B] selection:bg-[#D32F2F]/20">
       <PostLoginHeader
         currentPath="/salas"
         user={user}
-        navigateTo={navigateTo}
+        navigateTo={(path) => {
+          if (status === "ready" && room) {
+            cleanupSessionResources();
+          }
+          navigateTo(path);
+        }}
+        onBeforeLogout={cleanupSessionResources}
         onLogout={onLogout}
-        sessionSlot={headerSessionSlot}
+        rightAction={headerLeaveButton}
+        headerClassName="border-[#EFE3DD] bg-[#FFFDFB]/95 backdrop-blur-[12px]"
+        containerClassName="max-w-[1440px] px-[16px] lg:px-[28px]"
       />
 
       <main
         id="contenido-principal"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-3 pb-8 pt-4 focus:outline-none sm:px-6 lg:px-8 lg:pt-6"
+        className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-[16px] py-[20px] focus:outline-none lg:px-[28px] lg:py-[24px]"
       >
-        {/* Regiones aria-live="polite" WCAG 2.2 AA (S3-C09): anuncian mensajes y presencia sin mover el foco */}
+        {/* Regiones aria-live="polite" WCAG 2.2 AA: anuncian chat, presencia y estados AV sin mover el foco */}
         <div
           role="status"
           aria-live="polite"
@@ -1447,21 +1534,21 @@ export function RoomPage({
         {status === "not_found" && (
           <section
             aria-labelledby="room-not-found-heading"
-            className="mx-auto mt-6 w-full max-w-xl rounded-[22px] border border-[#EAE0D8] bg-white p-8 text-center shadow-[0_8px_30px_-10px_rgba(45,29,27,0.1)] sm:p-12"
+            className="mx-auto mt-6 w-full max-w-xl rounded-[24px] border border-[#EFE3DD] bg-[#FFFDFB] p-8 text-center shadow-[0_10px_30px_rgba(74,42,34,0.06)] sm:p-12"
           >
             <div
-              className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-red-50 text-[#D32F2F]"
+              className="mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-[#FFF1EE] text-[#991B1B]"
               aria-hidden="true"
             >
               <Icon name="alertCircle" size={30} />
             </div>
             <h1
               id="room-not-found-heading"
-              className="text-2xl font-extrabold text-[#2D1D1B]"
+              className="text-[20px] leading-[28px] font-extrabold tracking-[-0.025em] text-[#2D1D1B] sm:text-[24px] sm:leading-[32px]"
             >
               Sala no encontrada
             </h1>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#6E5550]">
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[#70524F]">
               {errorMessage || "La sala indicada no existe o ha sido eliminada"}
             </p>
             <div className="mt-6 flex justify-center">
@@ -1480,11 +1567,11 @@ export function RoomPage({
         {status === "error" && (
           <section
             aria-labelledby="room-error-heading"
-            className="mx-auto mt-6 w-full max-w-xl rounded-[22px] border border-[#EAE0D8] bg-white p-6 shadow-[0_8px_30px_-10px_rgba(45,29,27,0.1)] sm:p-8"
+            className="mx-auto mt-6 w-full max-w-xl rounded-[24px] border border-[#EFE3DD] bg-[#FFFDFB] p-6 shadow-[0_10px_30px_rgba(74,42,34,0.06)] sm:p-8"
           >
             <h1
               id="room-error-heading"
-              className="mb-3 text-xl font-extrabold text-[#2D1D1B]"
+              className="mb-3 text-[20px] leading-[28px] font-extrabold tracking-[-0.025em] text-[#2D1D1B] sm:text-[24px] sm:leading-[32px]"
             >
               No pudimos cargar esta sala
             </h1>
@@ -1514,67 +1601,106 @@ export function RoomPage({
 
         {status === "ready" && room && (
           <div className="flex flex-1 flex-col gap-4">
-            {/* Barra móvil persistente (< lg): mantiene temporizador, estado y "Salir de la sala" siempre visibles */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#EAE0D8] bg-white px-3.5 py-2.5 shadow-sm lg:hidden">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-lg border border-[#F5DFC6] bg-[#FEF3E6] px-2 py-1 font-mono text-[11px] font-bold text-[#7C4A15]">
-                  <Icon name="clock" size={12} />
-                  {formatElapsedTime(elapsedSeconds)}
-                </span>
+            {/* Encabezado compacto de sala: título h1, código, copiar y acciones de anfitrión (US-06, US-07, US-08) */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+                <h1 className="min-w-0 truncate text-[20px] leading-[28px] font-extrabold tracking-[-0.025em] text-[#2D1D1B] sm:text-[24px] sm:leading-[32px]">
+                  {room.name}
+                </h1>
+                <code className="rounded-lg border border-[#EFE3DD] bg-[#FFFDFB] px-2.5 py-1 font-mono text-xs font-bold tracking-wide text-[#553B38]">
+                  {room.id}
+                </code>
                 <span
                   role="status"
                   aria-live="polite"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${connectionBadge.className}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] leading-[16.5px] font-bold ${connectionBadge.className}`}
                 >
                   {connectionBadge.spinning ? (
                     <Spinner size="sm" tone="brand" />
                   ) : connectionStatus === "connected" ? (
                     <span
-                      className="size-2 rounded-full bg-[#16a34a]"
+                      className="size-2 rounded-full bg-[#1F8A5B]"
                       aria-hidden="true"
                     />
-                  ) : null}
-                  {connectionBadge.label}
+                  ) : (
+                    <Icon name="wifiOff" size={12} />
+                  )}
+                  <span>{connectionBadge.label}</span>
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={handleLeaveRoom}
-                aria-label="Salir de la sala y volver al panel"
-                className="app-focus inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#B83B28] px-3 py-1.5 text-xs font-bold text-[#ffffff] shadow-sm transition hover:bg-[#9E2F1E] active:scale-[0.98]"
-              >
-                <Icon name="doorOpen" size={14} />
-                <span>Salir de la sala</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyId()}
+                  aria-label={`Copiar ID de la sala ${room.name}: ${room.id}`}
+                  className="app-focus inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[#EFE3DD] bg-[#FFFDFB] px-3 py-2 text-[14px] leading-[20px] font-bold text-[#2D1D1B] shadow-sm transition-colors hover:border-[#D6B9B1] hover:bg-[#FAF0EB]"
+                >
+                  <Icon name={copiedId ? "check" : "copy"} size={15} />
+                  <span>{copiedId ? "¡Copiado!" : "Copiar ID"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDirectLink()}
+                  className="app-focus inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[#EFE3DD] bg-[#FFFDFB] px-3 py-2 text-[14px] leading-[20px] font-bold text-[#2D1D1B] shadow-sm transition-colors hover:border-[#D6B9B1] hover:bg-[#FAF0EB]"
+                >
+                  <Icon name={copiedLink ? "check" : "link"} size={15} />
+                  <span>{copiedLink ? "¡Enlace copiado!" : "Enlace"}</span>
+                </button>
+
+                {isHost && (
+                  <>
+                    <button
+                      ref={editBtnRef}
+                      type="button"
+                      onClick={() => setEditModalOpen(true)}
+                      className="app-focus inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[#EFE3DD] bg-[#FFFDFB] px-3 py-2 text-[14px] leading-[20px] font-bold text-[#2D1D1B] shadow-sm transition-colors hover:border-[#D6B9B1] hover:bg-[#FAF0EB]"
+                    >
+                      <Icon name="edit" size={15} />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      ref={deleteBtnRef}
+                      type="button"
+                      onClick={() => {
+                        setDeleteError("");
+                        setDeleteModalOpen(true);
+                      }}
+                      className="app-focus inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] border border-[#E6B6AD] bg-[#FFF6F2] px-3 py-2 text-[14px] leading-[20px] font-bold text-[#991B1B] shadow-sm transition-colors hover:bg-[#FFE9E2]"
+                    >
+                      <Icon name="trash" size={15} />
+                      <span>Eliminar</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            {/* Selector de pestañas en móvil (< 1024px) */}
+            {connectionStatus === "disconnected" && connectionDetail && (
+              <Alert variant="error" compact>
+                {connectionDetail}
+              </Alert>
+            )}
+
+            {/* Pestañas móviles (< lg): «En vivo (N)» y «Chat» (o «Chat (N)») */}
             <div
               role="tablist"
               aria-label="Secciones de la sala"
-              className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#EAE0D8] bg-white p-1.5 shadow-sm lg:hidden"
+              className="grid grid-cols-2 gap-1.5 rounded-[16px] border border-[#EFE3DD] bg-[#FFFDFB] p-1.5 shadow-sm lg:hidden"
             >
               {(
                 [
                   {
+                    id: "live" as const,
+                    label: `En vivo (${liveParticipants.length})`,
+                  },
+                  {
                     id: "chat" as const,
-                    label: "Chat",
-                    icon: "messageSquare" as const,
-                    badge:
-                      unreadMobileChatCount > 0 ? unreadMobileChatCount : null,
-                  },
-                  {
-                    id: "participants" as const,
-                    label: "Participantes",
-                    icon: "users" as const,
-                    badge: `${onlineCount}/${unifiedMembers.length}`,
-                  },
-                  {
-                    id: "actions" as const,
-                    label: "Herramientas",
-                    icon: "sliders" as const,
-                    badge: null,
+                    label:
+                      unreadMobileChatCount > 0
+                        ? `Chat (${unreadMobileChatCount})`
+                        : "Chat",
                   },
                 ] as const
               ).map((tab) => {
@@ -1598,297 +1724,356 @@ export function RoomPage({
                       }
                     }}
                     onKeyDown={(e) => handleMobileTabKeyDown(e, tab.id)}
-                    className={`app-focus inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all active:scale-[0.98] ${
+                    className={`app-focus inline-flex min-h-[44px] items-center justify-center rounded-[12px] px-3 py-2 text-[14px] leading-[20px] font-bold transition-colors ${
                       selected
-                        ? "bg-[#2D1D1B] text-[#ffffff] shadow-sm"
-                        : "text-[#553B38] hover:bg-[#FAF5F0] hover:text-[#2D1D1B]"
+                        ? "bg-[#231B1A] text-[#FFFFFF]"
+                        : "bg-transparent text-[#553B38] hover:bg-[#F5EBE6]"
                     }`}
                   >
-                    <Icon name={tab.icon} size={15} />
-                    <span className="truncate">{tab.label}</span>
-                    {tab.badge !== null && (
-                      <span
-                        className={`inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                          selected
-                            ? "bg-white text-[#2D1D1B]"
-                            : tab.id === "chat"
-                              ? "bg-[#D32F2F] text-[#ffffff]"
-                              : "bg-[#F3ECE6] text-[#2D1D1B]"
-                        }`}
-                      >
-                        {tab.badge}
-                      </span>
-                    )}
+                    {tab.label}
                   </button>
                 );
               })}
             </div>
 
-            {connectionStatus === "disconnected" && connectionDetail && (
-              <Alert variant="error" compact>
-                {connectionDetail}
-              </Alert>
-            )}
-
-            {/* 3 Columnas estilo diseño de referencia: Izquierda Herramientas · Centro Chat · Derecha Participantes */}
-            <div className="grid flex-1 gap-5 lg:grid-cols-12 lg:items-stretch">
-              {/* COLUMNA IZQUIERDA: Herramientas y Acceso */}
+            {/* Dos paneles desktop: minmax(0, 1fr) minmax(350px, 30%), gap 16px (lg) / 20px (xl) */}
+            <div className="grid flex-1 gap-4 lg:h-[calc(100dvh-160px)] lg:min-h-[620px] lg:grid-cols-[minmax(0,1fr)_minmax(350px,30%)] lg:gap-[16px] xl:gap-[20px]">
+              {/* PANEL IZQUIERDO: Cuadrícula de video y controles AV (permanece montado con display:none en móvil) */}
               <section
-                id="room-panel-actions"
-                aria-labelledby="actions-heading"
+                id="room-panel-live"
+                aria-labelledby="live-heading"
                 className={`${
-                  mobileTab === "actions" ? "flex" : "hidden"
-                } flex-col rounded-[22px] border border-[#EAE0D8] bg-white shadow-[0_6px_26px_-8px_rgba(45,29,27,0.08)] lg:col-span-3 lg:flex lg:min-h-[650px]`}
+                  mobileTab === "live" ? "flex" : "hidden"
+                } min-h-[520px] flex-col overflow-hidden rounded-[24px] border border-[#EFE3DD] bg-[#FFFDFB] shadow-[0_10px_30px_rgba(74,42,34,0.06)] lg:flex lg:min-h-0`}
               >
-                <div className="flex items-center gap-2.5 border-b border-[#F2EAE4] px-5 py-4">
-                  <span
-                    className="grid size-8 place-items-center rounded-xl bg-[#FCECE8] text-[#C8322B]"
-                    aria-hidden="true"
-                  >
-                    <Icon name="sliders" size={16} />
-                  </span>
-                  <h2
-                    id="actions-heading"
-                    className="text-[15px] font-extrabold text-[#2D1D1B]"
-                  >
-                    Herramientas y Acceso
-                  </h2>
+                {/* Cabecera «En vivo» */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="size-2 shrink-0 rounded-full bg-[#1F8A5B]"
+                      aria-hidden="true"
+                    />
+                    <h2
+                      id="live-heading"
+                      className="text-[14px] leading-[20px] font-bold text-[#176044]"
+                    >
+                      En vivo
+                    </h2>
+                    <span
+                      className="text-[14px] leading-[20px] font-medium text-[#70524F]"
+                      aria-label={`${liveParticipants.length} ${
+                        liveParticipants.length === 1
+                          ? "participante conectado"
+                          : "participantes conectados"
+                      }`}
+                    >
+                      · {liveParticipants.length}{" "}
+                      {liveParticipants.length === 1 ? "persona" : "personas"}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex flex-1 flex-col gap-4 p-4">
-                  {/* ACCESO RÁPIDO */}
-                  <div>
-                    <p className="mb-2 px-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#6E5550]">
-                      Acceso rápido
-                    </p>
-                    <div className="rounded-2xl border border-[#EFE5DE] bg-[#FFFDFB] p-3.5 shadow-sm">
-                      <div className="flex items-center gap-1.5 text-sm font-extrabold text-[#2D1D1B]">
-                        <Icon
-                          name="share"
-                          size={15}
-                          className="text-[#70524F]"
-                        />
-                        <h3>Compartir sala</h3>
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#6E5550]">
-                        Pasa este código a tus compañeros de clase para que
-                        entren al instante:
-                      </p>
-
-                      {/* Caja de código estilo oscuro + beige */}
-                      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#EAE0D8] bg-[#F7F1EC] p-2">
-                        <code className="truncate pl-1.5 font-mono text-sm font-extrabold tracking-wide text-[#2D1D1B]">
-                          {room.id}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyId()}
-                          aria-label={`Copiar ID de la sala ${room.name}: ${room.id}`}
-                          className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2D1D1B] px-3 py-1.5 text-xs font-bold text-[#ffffff] shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#402B29] hover:shadow active:scale-[0.98]"
-                        >
-                          <Icon name={copiedId ? "check" : "copy"} size={13} />
-                          <span>{copiedId ? "¡Copiado!" : "Copiar ID"}</span>
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyDirectLink()}
-                        className="app-focus mt-2.5 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E6DAD2] bg-white px-3 text-xs font-bold text-[#2D1D1B] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#2D1D1B]/35 hover:bg-[#FAF6F2] active:scale-[0.98]"
+                {/* Área interior de cuadrícula (#F8EEE8, rounded 16px) */}
+                <div className="chat-scroll-warm mx-3 flex-1 overflow-y-auto rounded-[16px] bg-[#F8EEE8] p-3 sm:mx-4 sm:p-4">
+                  {!hasSyncedPresence && connectionStatus === "connecting" ? (
+                    <VideoGridSkeleton />
+                  ) : liveParticipants.length === 1 ? (
+                    <div className="flex min-h-full flex-col items-center justify-center py-2">
+                      <ul
+                        role="list"
+                        aria-label="Participantes en la sala"
+                        className="mx-auto grid w-full max-w-[560px] grid-cols-1 items-start gap-[12px]"
                       >
-                        <Icon name={copiedLink ? "check" : "link"} size={14} />
-                        <span>
-                          {copiedLink
-                            ? "¡Enlace copiado!"
-                            : "Copiar Enlace Directo"}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* RESUMEN DE SESIÓN */}
-                  <div>
-                    <p className="mb-2 px-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#6E5550]">
-                      Resumen de sesión
-                    </p>
-                    <div className="rounded-2xl border border-[#EFE5DE] bg-[#FFFDFB] p-3.5 shadow-sm">
-                      <div className="mb-2.5 flex items-center gap-1.5 text-sm font-extrabold text-[#2D1D1B]">
-                        <Icon
-                          name="info"
-                          size={15}
-                          className="text-[#70524F]"
-                        />
-                        <h3>Detalles de la sala</h3>
-                      </div>
-
-                      <dl className="space-y-2 text-xs">
-                        <div className="flex items-start justify-between gap-2">
-                          <dt className="shrink-0 text-[#6E5550]">
-                            Anfitrión:
-                          </dt>
-                          <dd className="min-w-0 truncate text-right font-bold text-[#2D1D1B]">
-                            {hostMember &&
-                            hostMember.fullName !== room.hostUsername
-                              ? `${hostMember.fullName} (@${room.hostUsername})`
-                              : `@${room.hostUsername}`}
-                          </dd>
-                        </div>
-                        <div className="flex items-start justify-between gap-2">
-                          <dt className="shrink-0 text-[#6E5550]">Tu rol:</dt>
-                          <dd className="min-w-0 truncate text-right font-bold text-[#2D1D1B]">
-                            {isHost ? "Anfitrión" : "Invitado"} en {room.name}
-                          </dd>
-                        </div>
-                        {room.createdAt && (
-                          <div className="flex items-start justify-between gap-2">
-                            <dt className="shrink-0 text-[#6E5550]">Creada:</dt>
-                            <dd className="text-right font-bold text-[#2D1D1B]">
-                              {formatCreatedLabel(room.createdAt)}
-                            </dd>
-                          </div>
-                        )}
-                        <div className="flex items-start justify-between gap-2">
-                          <dt className="shrink-0 text-[#6E5550]">
-                            Historial:
-                          </dt>
-                          <dd className="text-right font-bold text-[#2D1D1B]">
-                            {messages.length}
-                            {hasMoreMessages ? "+" : ""}{" "}
-                            {messages.length === 1
-                              ? "mensaje guardado"
-                              : "mensajes guardados"}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  </div>
-
-                  {/* ADMINISTRACIÓN DEL ANFITRIÓN (US-07: visible SOLO para room.hostId === user.uid) */}
-                  {isHost && (
-                    <div>
-                      <p className="mb-2 px-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#991B1B]">
-                        Administración del anfitrión
+                        {liveParticipants.map((participant) => (
+                          <ParticipantVideoCard
+                            key={participant.socketId}
+                            participant={participant}
+                            videoStream={
+                              participant.isSelf
+                                ? roomAv.localVideoStream
+                                : roomAv.remotePeers[participant.socketId]
+                                    ?.videoStream || null
+                            }
+                            audioStream={
+                              participant.isSelf
+                                ? null
+                                : roomAv.remotePeers[participant.socketId]
+                                    ?.audioStream || null
+                            }
+                            connectionStatus={
+                              participant.isSelf
+                                ? undefined
+                                : roomAv.remotePeers[participant.socketId]
+                                    ?.connectionStatus || "connecting"
+                            }
+                            remoteVolume={remoteVolume}
+                            remoteAudioMuted={remoteAudioMuted}
+                          />
+                        ))}
+                      </ul>
+                      <p className="mt-4 text-center text-[14px] leading-[20px] font-medium text-[#70524F]">
+                        Eres la primera persona en llegar a esta sala.
                       </p>
-                      <div className="space-y-2 rounded-2xl border border-[#F2CBC4] bg-[#FFF9F8] p-3.5 shadow-sm">
-                        <button
-                          ref={editBtnRef}
-                          type="button"
-                          onClick={() => setEditModalOpen(true)}
-                          className="app-focus inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#E5D7CE] bg-white px-3 text-xs font-bold text-[#2D1D1B] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#2D1D1B]/40 hover:bg-[#FAF6F2] active:scale-[0.98]"
-                        >
-                          <Icon name="edit" size={14} />
-                          <span>Editar nombre de la sala</span>
-                        </button>
-                        <button
-                          ref={deleteBtnRef}
-                          type="button"
-                          onClick={() => {
-                            setDeleteError("");
-                            setDeleteModalOpen(true);
-                          }}
-                          className="app-focus inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-red-300 bg-white px-3 text-xs font-bold text-red-700 shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#D32F2F] hover:bg-red-50 active:scale-[0.98]"
-                        >
-                          <Icon name="trash" size={14} />
-                          <span>Eliminar sala</span>
-                        </button>
-                      </div>
+                    </div>
+                  ) : (
+                    <ul
+                      role="list"
+                      aria-label="Participantes en la sala"
+                      className="room-participants-grid-multi"
+                    >
+                      {liveParticipants.map((participant) => (
+                        <ParticipantVideoCard
+                          key={participant.socketId}
+                          participant={participant}
+                          videoStream={
+                            participant.isSelf
+                              ? roomAv.localVideoStream
+                              : roomAv.remotePeers[participant.socketId]
+                                  ?.videoStream || null
+                          }
+                          audioStream={
+                            participant.isSelf
+                              ? null
+                              : roomAv.remotePeers[participant.socketId]
+                                  ?.audioStream || null
+                          }
+                          connectionStatus={
+                            participant.isSelf
+                              ? undefined
+                              : roomAv.remotePeers[participant.socketId]
+                                  ?.connectionStatus || "connecting"
+                          }
+                          remoteVolume={remoteVolume}
+                          remoteAudioMuted={remoteAudioMuted}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* Barra de controles AV + estados de permisos + control de sonido remoto (S4-C09) */}
+                <div className="mt-3 border-t border-[#EFE3DD] bg-[#FFFDFB] px-4 py-3.5 sm:px-5">
+                  {roomAv.pendingNotice && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="mb-3 flex items-center gap-2.5 rounded-xl bg-[#E9F7EE] px-3.5 py-2.5 text-[13px] leading-[18px] font-medium text-[#176044]"
+                    >
+                      <span className="room-av-spinner" aria-hidden="true" />
+                      <span>{roomAv.pendingNotice}</span>
                     </div>
                   )}
 
-                  {/* Botón prominente inferior Salir de la sala (como en la imagen) */}
-                  <div className="mt-auto pt-2">
-                    <button
-                      type="button"
-                      onClick={handleLeaveRoom}
-                      aria-label="Salir de la sala y terminar mi sesión actual"
-                      className="app-focus flex w-full items-center gap-3 rounded-2xl bg-[#B83B28] px-4 py-3 text-left text-[#ffffff] shadow-md shadow-[#B83B28]/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#9E2F1E] hover:shadow-lg active:scale-[0.98]"
+                  {roomAv.mediaError && (
+                    <div
+                      role="alert"
+                      className="mb-3 flex items-start justify-between gap-2.5 rounded-xl border border-[#E6B6AD] bg-[#FFF1EE] px-3.5 py-2.5 text-[13px] leading-[18px] font-medium text-[#991B1B]"
                     >
-                      <span
-                        className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15"
-                        aria-hidden="true"
+                      <span>{roomAv.mediaError}</span>
+                      <button
+                        type="button"
+                        onClick={roomAv.clearMediaError}
+                        aria-label="Cerrar mensaje de permisos"
+                        className="app-focus grid size-7 shrink-0 place-items-center rounded-lg text-[#991B1B] transition-colors hover:bg-[#FFE9E2]"
                       >
-                        <Icon name="doorOpen" size={18} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-extrabold leading-tight text-[#ffffff]">
-                          Salir de la sala
+                        <Icon name="x" size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div
+                      role="group"
+                      aria-label="Controles de micrófono y cámara"
+                      className="flex flex-wrap items-center gap-2.5"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={roomAv.devices.audio}
+                        aria-busy={roomAv.pending.audio}
+                        disabled={roomAv.pending.audio}
+                        title={
+                          roomAv.devices.audio
+                            ? "Silenciar micrófono"
+                            : "Activar micrófono"
+                        }
+                        onClick={() => void roomAv.toggleDevice("audio")}
+                        className={avButtonClass("audio")}
+                      >
+                        {roomAv.pending.audio ? (
+                          <span
+                            className="room-av-spinner"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <RoomDeviceIcon
+                            kind="audio"
+                            enabled={roomAv.devices.audio}
+                          />
+                        )}
+                        <span>
+                          {roomAv.pending.audio
+                            ? "Activando micrófono…"
+                            : roomAv.devices.audio
+                              ? "Micrófono activo"
+                              : "Micrófono apagado"}
                         </span>
-                        <span className="mt-0.5 block text-[11px] font-medium text-[#FFF5F3]">
-                          Terminar mi sesión actual
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-pressed={roomAv.devices.video}
+                        aria-busy={roomAv.pending.video}
+                        disabled={roomAv.pending.video}
+                        title={
+                          roomAv.devices.video
+                            ? "Apagar cámara"
+                            : "Encender cámara"
+                        }
+                        onClick={() => void roomAv.toggleDevice("video")}
+                        className={avButtonClass("video")}
+                      >
+                        {roomAv.pending.video ? (
+                          <span
+                            className="room-av-spinner"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <RoomDeviceIcon
+                            kind="video"
+                            enabled={roomAv.devices.video}
+                          />
+                        )}
+                        <span>
+                          {roomAv.pending.video
+                            ? "Activando cámara…"
+                            : roomAv.devices.video
+                              ? "Cámara activa"
+                              : "Cámara apagada"}
                         </span>
-                      </span>
-                    </button>
+                      </button>
+                    </div>
+
+                    {/* Control accesible para bajar o silenciar el audio de los demás (WCAG S4-C09) */}
+                    <div
+                      role="group"
+                      aria-label="Audio de los demás participantes"
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={remoteAudioMuted}
+                        title={
+                          remoteAudioMuted
+                            ? "Activar sonido de los demás participantes"
+                            : "Silenciar el sonido de los demás participantes"
+                        }
+                        onClick={handleToggleRemoteAudioMute}
+                        className={`app-focus inline-flex min-h-[44px] items-center gap-[6px] rounded-full border px-[14px] py-[6px] text-[13px] leading-[18px] font-bold transition-colors ${
+                          remoteAudioMuted
+                            ? "border-[#E6B6AD] bg-[#FFF6F2] text-[#991B1B] hover:bg-[#FFE9E2]"
+                            : "border-[#CBB1A9] bg-[#FFFFFF] text-[#2D1D1B] hover:bg-[#FAF0EB]"
+                        }`}
+                      >
+                        <Icon
+                          name={remoteAudioMuted ? "volumeX" : "volume2"}
+                          size={16}
+                        />
+                        <span>
+                          {remoteAudioMuted
+                            ? "Sonido silenciado"
+                            : "Silenciar sala"}
+                        </span>
+                      </button>
+
+                      <label className="flex min-h-[44px] items-center gap-2 rounded-full border border-[#EFE3DD] bg-[#FAF4EE] px-3">
+                        <span className="sr-only">
+                          Volumen del audio de los demás participantes
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={
+                            remoteAudioMuted
+                              ? 0
+                              : Math.round(remoteVolume * 100)
+                          }
+                          aria-label="Volumen del audio de los demás participantes"
+                          aria-valuetext={
+                            remoteAudioMuted
+                              ? "Silenciado, 0 por ciento"
+                              : `${Math.round(remoteVolume * 100)} por ciento`
+                          }
+                          onChange={(e) => {
+                            const nextPct = Number(e.target.value);
+                            setRemoteVolume(nextPct / 100);
+                            if (nextPct === 0) {
+                              setRemoteAudioMuted(true);
+                            } else if (remoteAudioMuted) {
+                              setRemoteAudioMuted(false);
+                            }
+                          }}
+                          className="h-2 w-20 cursor-pointer accent-[#134E4A]"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="w-8 text-right font-mono text-[12px] font-bold text-[#553B38]"
+                        >
+                          {remoteAudioMuted
+                            ? "0%"
+                            : `${Math.round(remoteVolume * 100)}%`}
+                        </span>
+                      </label>
+                    </div>
                   </div>
+
+                  <p className="mt-2 text-[12px] leading-[16.5px] font-medium text-[#70524F]">
+                    Audio y video en tiempo real entre participantes de esta
+                    sala.
+                  </p>
                 </div>
               </section>
 
-              {/* COLUMNA CENTRAL: Chat de la sala */}
+              {/* PANEL DERECHO: Chat de la sala (#FFFFFF, borde #EFE3DD, rounded 24px, permanece montado en móvil) */}
               <section
                 id="room-panel-chat"
                 aria-labelledby="chat-heading"
                 className={`${
                   mobileTab === "chat" ? "flex" : "hidden"
-                } h-[calc(100vh-14.5rem)] min-h-[500px] flex-col overflow-hidden rounded-[22px] border border-[#EAE0D8] bg-white shadow-[0_6px_26px_-8px_rgba(45,29,27,0.08)] lg:col-span-6 lg:flex lg:h-[calc(100vh-8.5rem)] lg:min-h-[650px] lg:max-h-[780px]`}
+                } h-[calc(100dvh-230px)] min-h-[500px] flex-col overflow-hidden rounded-[24px] border border-[#EFE3DD] bg-[#FFFFFF] shadow-[0_10px_30px_rgba(74,42,34,0.06)] lg:flex lg:h-auto lg:min-h-0`}
               >
                 {/* Encabezado del chat */}
-                <div className="flex items-center justify-between gap-3 border-b border-[#F2EAE4] px-5 py-3.5">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#FCECE8] text-[#C8322B]"
-                      aria-hidden="true"
+                <div className="flex items-center justify-between gap-3 border-b border-[#EFE3DD] px-5 py-3.5">
+                  <div className="min-w-0">
+                    <h2
+                      id="chat-heading"
+                      className="truncate text-[16px] leading-[24px] font-extrabold tracking-[-0.025em] text-[#2D1D1B] sm:text-[18px] sm:leading-[28px]"
                     >
-                      <Icon name="messageSquare" size={18} />
-                    </span>
-                    <div className="min-w-0">
-                      <h1
-                        id="chat-heading"
-                        className="truncate text-base font-extrabold tracking-tight text-[#2D1D1B] sm:text-[17px]"
-                      >
-                        Chat de {room.name}
-                      </h1>
-                      <p className="truncate text-xs font-medium text-[#6E5550]">
-                        Sala {room.id} · Guardado en la nube
-                      </p>
-                    </div>
+                      Chat de la sala
+                    </h2>
+                    <p className="truncate text-[12px] leading-[16.5px] font-medium text-[#70524F]">
+                      Historial guardado en la nube
+                    </p>
                   </div>
-
-                  <span
-                    role="status"
-                    aria-live="polite"
-                    className={`hidden shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold sm:inline-flex ${connectionBadge.className}`}
-                  >
-                    {connectionBadge.spinning ? (
-                      <Spinner size="sm" tone="brand" />
-                    ) : connectionStatus === "connected" ? (
-                      <span
-                        className="relative flex size-2"
-                        aria-hidden="true"
-                      >
-                        <span className="animate-status-ping absolute inline-flex size-full rounded-full bg-[#16a34a]" />
-                        <span className="relative inline-flex size-2 rounded-full bg-[#16a34a]" />
-                      </span>
-                    ) : (
-                      <Icon name="wifiOff" size={12} />
-                    )}
-                    <span>{connectionBadge.label}</span>
-                  </span>
                 </div>
 
-                {/* Banner de mensajes fijados (como en el diseño de referencia) */}
+                {/* Banner de mensajes fijados */}
                 {pinnedMessage && !pinnedBannerDismissed && (
                   <div
                     role="region"
                     aria-label="Mensajes fijados"
-                    className="flex items-start justify-between gap-3 border-b border-[#EFE2D6] bg-[#FAF1E8] px-5 py-2.5"
+                    className="flex items-start justify-between gap-3 border-b border-[#EFE3DD] bg-[#FAF4EE] px-4 py-2.5"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#2D1D1B]">
                         <Icon
                           name="pin"
                           size={13}
-                          className="text-[#925818]"
+                          className="text-[#70524F]"
                         />
-                        <span>Mensajes fijados (1)</span>
+                        <span>Mensaje fijado</span>
                       </p>
                       <p className="mt-0.5 truncate text-xs font-medium text-[#553B38]">
                         {pinnedMessage.senderUsername ? (
@@ -1915,7 +2100,7 @@ export function RoomPage({
                         type="button"
                         onClick={() => setPinnedBannerDismissed(true)}
                         aria-label="Ocultar barra de mensajes fijados"
-                        className="app-focus grid size-7 place-items-center rounded-lg text-[#6E5550] transition hover:bg-white/80 hover:text-[#2D1D1B]"
+                        className="app-focus grid size-7 place-items-center rounded-lg text-[#70524F] transition hover:bg-white/80 hover:text-[#2D1D1B]"
                       >
                         <Icon name="x" size={14} />
                       </button>
@@ -1924,13 +2109,13 @@ export function RoomPage({
                 )}
 
                 {/* Área scrollable de mensajes */}
-                <div className="relative flex-1 overflow-hidden chat-study-pattern">
+                <div className="relative flex-1 overflow-hidden bg-[#FFFDFB]">
                   <div
                     ref={chatScrollRef}
                     onScroll={handleChatScroll}
                     tabIndex={0}
                     aria-label="Historial de mensajes del chat"
-                    className="app-focus chat-scroll-warm h-full overflow-y-auto px-4 py-4 sm:px-5"
+                    className="app-focus chat-scroll-warm h-full overflow-y-auto px-4 py-4"
                   >
                     {messagesStatus === "ready" && hasMoreMessages && (
                       <div className="mb-4 flex justify-center">
@@ -1938,9 +2123,9 @@ export function RoomPage({
                           type="button"
                           variant="secondary"
                           loading={loadingOlder}
-                          loadingText="Cargando anteriores..."
+                          loadingText="Cargando anteriores…"
                           onClick={() => void handleLoadOlderMessages()}
-                          className="min-h-9 rounded-full border-[#E5D7CE] bg-white px-4 text-xs shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.98]"
+                          className="min-h-9 rounded-full border-[#EFE3DD] bg-[#FFFFFF] px-4 text-xs shadow-sm"
                         >
                           <Icon name="refresh" size={13} />
                           Cargar mensajes anteriores
@@ -1953,7 +2138,7 @@ export function RoomPage({
                     {messagesStatus === "error" && (
                       <div className="py-6">
                         <Alert variant="error">
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-col gap-3">
                             <span>
                               {messagesError ||
                                 "No se pudo cargar el historial del chat."}
@@ -1964,7 +2149,7 @@ export function RoomPage({
                               onClick={() =>
                                 void loadInitialMessages(room.id, false)
                               }
-                              className="min-h-10 shrink-0 px-3.5 text-xs"
+                              className="min-h-10 self-start px-3.5 text-xs"
                             >
                               <Icon name="refresh" size={14} />
                               Reintentar
@@ -1975,24 +2160,23 @@ export function RoomPage({
                     )}
 
                     {messagesStatus === "ready" && messages.length === 0 && (
-                      <div className="flex h-full flex-col items-center justify-center px-3 py-8">
-                        <div className="w-full max-w-md rounded-3xl border border-[#EAE0D8] bg-white p-6 text-center shadow-[0_8px_24px_-12px_rgba(45,29,27,0.12)]">
+                      <div className="flex h-full flex-col items-center justify-center px-2 py-6">
+                        <div className="w-full rounded-[16px] border border-[#EFE3DD] bg-[#FFFFFF] p-5 text-center shadow-sm">
                           <div
-                            className="animate-soft-float mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-[#FCECE8] text-[#D32F2F]"
+                            className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-[#F8EEE8] text-[#991B1B]"
                             aria-hidden="true"
                           >
-                            <Icon name="messageSquare" size={26} />
+                            <Icon name="messageSquare" size={22} />
                           </div>
-                          <p className="text-base font-extrabold text-[#2D1D1B]">
+                          <p className="text-[14px] leading-[20px] font-extrabold text-[#2D1D1B]">
                             Aún no hay mensajes en esta sala. ¡Comienza la
                             conversación!
                           </p>
-                          <p className="mt-1.5 text-xs leading-relaxed text-[#6E5550]">
-                            Comparte apuntes, dudas o recursos con tu equipo, o
-                            elige un saludo rápido para romper el hielo:
+                          <p className="mt-1.5 text-[12px] leading-[17px] text-[#70524F]">
+                            Comparte apuntes o elige un saludo rápido:
                           </p>
                           <div
-                            className="mt-4 flex flex-wrap items-center justify-center gap-2"
+                            className="mt-3.5 flex flex-wrap items-center justify-center gap-2"
                             role="group"
                             aria-label="Saludos rápidos para el chat"
                           >
@@ -2001,7 +2185,7 @@ export function RoomPage({
                                 key={chip}
                                 type="button"
                                 onClick={() => handleQuickGreetingClick(chip)}
-                                className="app-focus inline-flex min-h-9 items-center rounded-full border border-[#E6DAD2] bg-[#FAF6F2] px-3.5 py-1.5 text-xs font-bold text-[#2D1D1B] transition-all hover:-translate-y-0.5 hover:border-[#D32F2F] hover:bg-[#FFF1EE] hover:text-[#991B1B] active:scale-[0.98]"
+                                className="app-focus inline-flex min-h-9 items-center rounded-full border border-[#EFE3DD] bg-[#FAF4EE] px-3 py-1.5 text-xs font-bold text-[#2D1D1B] transition-colors hover:border-[#D6B9B1] hover:bg-[#F5EBE6]"
                               >
                                 {chip}
                               </button>
@@ -2014,7 +2198,7 @@ export function RoomPage({
                     {messages.length > 0 && (
                       <ol
                         aria-label="Mensajes del chat"
-                        className="w-full space-y-3.5"
+                        className="w-full space-y-3"
                       >
                         {messages.map((msg) => {
                           const currentUid = user.uid.trim();
@@ -2028,7 +2212,7 @@ export function RoomPage({
                               messageSenderId === currentUid
                           );
                           const msgMember = messageSenderId
-                            ? membersByUid.get(messageSenderId)
+                            ? knownMembersByUid.get(messageSenderId)
                             : undefined;
                           const senderIsHost = Boolean(
                             messageSenderId && messageSenderId === room.hostId
@@ -2039,15 +2223,6 @@ export function RoomPage({
                               ? "Usuario eliminado"
                               : msgMember?.fullName ||
                                 resolveMessageAuthor(msg);
-                          const usernameHandle =
-                            !msg.authorDeleted &&
-                            (msg.senderUsername?.trim() || msgMember?.username)
-                              ? `@${(
-                                  msg.senderUsername?.trim() ||
-                                  msgMember?.username ||
-                                  ""
-                                ).replace(/^@/, "")}`
-                              : null;
                           const timeFormatted = formatMessageTime(
                             msg.createdAt
                           );
@@ -2057,8 +2232,8 @@ export function RoomPage({
                             <span
                               className={`grid size-8 shrink-0 overflow-hidden place-items-center rounded-full text-[11px] font-extrabold shadow-sm ${
                                 isOwn
-                                  ? "bg-[#14533C] text-[#ffffff]"
-                                  : "bg-[#D9736C] text-[#ffffff]"
+                                  ? "bg-[#134E4A] text-[#FFFFFF]"
+                                  : "bg-[#F5EBE6] text-[#553B38]"
                               }`}
                               aria-hidden="true"
                             >
@@ -2075,48 +2250,39 @@ export function RoomPage({
 
                           const bubbleNode = (
                             <article
-                              className={`group relative max-w-[82%] rounded-2xl px-4 py-2.5 sm:max-w-[78%] ${
+                              className={`group relative max-w-[84%] rounded-2xl px-3.5 py-2.5 ${
                                 isOwn
-                                  ? "rounded-br-sm bg-gradient-to-br from-[#D32F2F] to-[#B91C1C] text-[#ffffff] shadow-[0_6px_18px_-8px_rgba(185,28,28,0.45)]"
-                                  : "rounded-bl-sm border border-[#EDE3DC] bg-white text-[#2D1D1B] shadow-[0_2px_10px_-4px_rgba(45,29,27,0.08)]"
+                                  ? "rounded-br-sm bg-[#231B1A] text-[#FFFFFF] shadow-sm"
+                                  : "rounded-bl-sm border border-[#EFE3DD] bg-[#FFFFFF] text-[#2D1D1B] shadow-sm"
                               }`}
                             >
-                              {/* Orden exacto para lectores de pantalla (S3-C09): autor, hora y texto */}
-                              <header className="mb-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                              <header className="mb-1 flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5">
                                 <span
                                   className={`inline-flex flex-wrap items-center gap-1.5 text-xs ${
                                     isOwn
-                                      ? "font-bold text-[#ffffff]"
+                                      ? "font-bold text-[#FFFFFF]"
                                       : "font-extrabold text-[#2D1D1B]"
                                   }`}
                                 >
                                   <span>{authorPrimary}</span>
-                                  {!isOwn &&
-                                    usernameHandle &&
-                                    usernameHandle.slice(1) !==
-                                      authorPrimary && (
-                                      <span className="font-medium text-[#6E5550]">
-                                        {usernameHandle}
-                                      </span>
-                                    )}
                                   {isOwn ? (
-                                    <span className="rounded-md bg-black/25 px-1.5 py-0.5 text-[10px] font-bold text-[#ffffff]">
+                                    <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
                                       Tú
                                     </span>
                                   ) : senderIsHost ? (
-                                    <span className="rounded-md bg-[#FEF3DF] px-1.5 py-0.5 text-[10px] font-bold text-[#925818]">
+                                    <span className="rounded bg-[#F5EBE6] px-1.5 py-0.5 text-[10px] font-bold text-[#553B38]">
                                       Anfitrión
                                     </span>
                                   ) : null}
                                 </span>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1">
                                   <time
                                     dateTime={msg.createdAt}
                                     className={`font-mono text-[11px] font-semibold ${
                                       isOwn
-                                        ? "text-[#FFF5F5]"
-                                        : "text-[#6E5550]"
+                                        ? "text-[#F5EBE6]"
+                                        : "text-[#70524F]"
                                     }`}
                                   >
                                     {timeFormatted}
@@ -2138,8 +2304,8 @@ export function RoomPage({
                                       isPinned ? "opacity-100" : ""
                                     } ${
                                       isOwn
-                                        ? "text-[#FFF5F5] hover:bg-black/20"
-                                        : "text-[#6E5550] hover:bg-[#FAF5F0] hover:text-[#2D1D1B]"
+                                        ? "text-[#F5EBE6] hover:bg-white/15"
+                                        : "text-[#70524F] hover:bg-[#FAF4EE] hover:text-[#2D1D1B]"
                                     }`}
                                   >
                                     <Icon name="pin" size={12} />
@@ -2150,7 +2316,7 @@ export function RoomPage({
                               <p
                                 className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${
                                   isOwn
-                                    ? "font-medium text-[#ffffff]"
+                                    ? "font-medium text-[#FFFFFF]"
                                     : "text-[#2D1D1B]"
                                 }`}
                               >
@@ -2162,7 +2328,7 @@ export function RoomPage({
                           return (
                             <li
                               key={msg.id}
-                              className={`animate-message-in flex w-full items-end gap-2.5 ${
+                              className={`animate-message-in flex w-full items-end gap-2 ${
                                 isOwn ? "justify-end" : "justify-start"
                               }`}
                             >
@@ -2183,37 +2349,35 @@ export function RoomPage({
                       </ol>
                     )}
 
-                    {/* Indicador sutil en el chat si otro participante está escribiendo */}
                     {typingNames.length > 0 && (
                       <p
                         role="status"
                         aria-live="polite"
-                        className="mt-3 flex items-center gap-2 pl-10 text-xs font-semibold text-[#6E5550]"
+                        className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#70524F]"
                       >
                         <span
-                          className="inline-block size-2 animate-pulse rounded-full bg-[#16a34a]"
+                          className="inline-block size-2 rounded-full bg-[#1F8A5B]"
                           aria-hidden="true"
                         />
                         <span>
                           {typingNames.length === 1
-                            ? `${typingNames[0]} está escribiendo...`
-                            : `${typingNames.slice(0, 2).join(" y ")} están escribiendo...`}
+                            ? `${typingNames[0]} está escribiendo…`
+                            : `${typingNames.slice(0, 2).join(" y ")} están escribiendo…`}
                         </span>
                       </p>
                     )}
                   </div>
 
-                  {/* Botón flotante "Nuevos mensajes" estilo mockup */}
                   {unreadBelowCount > 0 && (
                     <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
                       <button
                         type="button"
                         onClick={() => scrollChatToBottom(true)}
-                        className="app-focus animate-new-messages-pill pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#E5D7CE] bg-white px-4 py-1.5 text-xs font-bold text-[#2D1D1B] shadow-[0_6px_20px_-4px_rgba(45,29,27,0.2)] transition hover:bg-[#FAF5F0] active:scale-[0.98]"
+                        className="app-focus pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#CBB1A9] bg-[#FFFFFF] px-4 py-1.5 text-xs font-bold text-[#2D1D1B] shadow-md transition-colors hover:bg-[#FAF0EB]"
                       >
                         <Icon name="arrowDown" size={14} />
                         <span>
-                          Nuevos mensajes
+                          Mensajes nuevos
                           {unreadBelowCount > 1 ? ` (${unreadBelowCount})` : ""}
                         </span>
                       </button>
@@ -2221,8 +2385,8 @@ export function RoomPage({
                   )}
                 </div>
 
-                {/* Área de redacción con barra de herramientas estilo mockup */}
-                <div className="border-t border-[#F0E6DF] bg-white px-4 pb-3.5 pt-3">
+                {/* Área de redacción de mensajes */}
+                <div className="border-t border-[#EFE3DD] bg-[#FFFFFF] px-4 pb-3.5 pt-3">
                   {chatInputError && (
                     <Alert
                       variant="error"
@@ -2234,11 +2398,10 @@ export function RoomPage({
                     </Alert>
                   )}
 
-                  {/* Popover: Añadir recurso (enlace de estudio) */}
                   {resourcePopoverOpen && (
                     <form
                       onSubmit={handleInsertResource}
-                      className="mb-2.5 rounded-2xl border border-[#EAE0D8] bg-[#FAF6F2] p-3"
+                      className="mb-2.5 rounded-2xl border border-[#EFE3DD] bg-[#FAF4EE] p-3"
                     >
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <p className="text-xs font-extrabold text-[#2D1D1B]">
@@ -2251,19 +2414,19 @@ export function RoomPage({
                             setResourceError("");
                           }}
                           aria-label="Cerrar panel de recurso"
-                          className="app-focus grid size-6 place-items-center rounded-md text-[#6E5550] hover:bg-white"
+                          className="app-focus grid size-7 place-items-center rounded-md text-[#70524F] hover:bg-[#FFFFFF]"
                         >
                           <Icon name="x" size={14} />
                         </button>
                       </div>
-                      <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="grid gap-2">
                         <input
                           type="text"
                           value={resourceTitle}
                           onChange={(e) => setResourceTitle(e.target.value)}
                           placeholder="Título (ej. Taller PDF)"
                           aria-label="Título del recurso"
-                          className="app-focus h-9 rounded-lg border border-[#E2D4CA] bg-white px-2.5 text-xs text-[#2D1D1B] placeholder:text-[#6E5550]"
+                          className="app-focus h-9 rounded-lg border border-[#CBB1A9] bg-[#FFFFFF] px-2.5 text-xs text-[#2D1D1B] placeholder:text-[#70524F]"
                         />
                         <input
                           type="url"
@@ -2274,18 +2437,18 @@ export function RoomPage({
                           }}
                           placeholder="https://..."
                           aria-label="Enlace del recurso"
-                          className="app-focus h-9 rounded-lg border border-[#E2D4CA] bg-white px-2.5 text-xs text-[#2D1D1B] placeholder:text-[#6E5550]"
+                          className="app-focus h-9 rounded-lg border border-[#CBB1A9] bg-[#FFFFFF] px-2.5 text-xs text-[#2D1D1B] placeholder:text-[#70524F]"
                         />
                       </div>
                       {resourceError && (
-                        <p className="mt-1.5 text-xs font-semibold text-red-700">
+                        <p className="mt-1.5 text-xs font-semibold text-[#991B1B]">
                           {resourceError}
                         </p>
                       )}
                       <div className="mt-2 flex justify-end">
                         <button
                           type="submit"
-                          className="app-focus rounded-lg bg-[#2D1D1B] px-3 py-1.5 text-xs font-bold text-[#ffffff] hover:bg-[#402B29]"
+                          className="app-focus rounded-lg bg-[#231B1A] px-3 py-1.5 text-xs font-bold text-[#FFFFFF] hover:bg-[#402B29]"
                         >
                           Insertar enlace
                         </button>
@@ -2293,14 +2456,13 @@ export function RoomPage({
                     </form>
                   )}
 
-                  {/* Popover: Emojis rápidos */}
                   {emojiPickerOpen && (
                     <div
                       role="group"
                       aria-label="Insertar emoji rápido"
-                      className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-[#EAE0D8] bg-[#FAF6F2] px-3 py-2"
+                      className="mb-2.5 flex flex-wrap items-center justify-between gap-1 rounded-2xl border border-[#EFE3DD] bg-[#FAF4EE] px-2.5 py-2"
                     >
-                      <div className="flex flex-wrap items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-0.5">
                         {STUDY_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
@@ -2310,7 +2472,7 @@ export function RoomPage({
                               setEmojiPickerOpen(false);
                             }}
                             aria-label={`Insertar ${emoji}`}
-                            className="app-focus grid size-8 place-items-center rounded-lg text-base transition hover:bg-white active:scale-95"
+                            className="app-focus grid size-8 place-items-center rounded-lg text-base transition hover:bg-[#FFFFFF]"
                           >
                             {emoji}
                           </button>
@@ -2320,7 +2482,7 @@ export function RoomPage({
                         type="button"
                         onClick={() => setEmojiPickerOpen(false)}
                         aria-label="Cerrar selector de emojis"
-                        className="app-focus grid size-7 place-items-center rounded-md text-[#6E5550] hover:bg-white"
+                        className="app-focus grid size-7 place-items-center rounded-md text-[#70524F] hover:bg-[#FFFFFF]"
                       >
                         <Icon name="x" size={14} />
                       </button>
@@ -2328,7 +2490,7 @@ export function RoomPage({
                   )}
 
                   <form onSubmit={handleChatFormSubmit}>
-                    <div className="rounded-xl border border-[#E6DAD2] bg-white transition-all duration-200 focus-within:border-[#D32F2F] focus-within:ring-4 focus-within:ring-[#D32F2F]/12">
+                    <div className="rounded-xl border border-[#CBB1A9] bg-[#FFFFFF] transition-colors focus-within:border-[#2D1D1B]">
                       <label htmlFor="chat-message-input" className="sr-only">
                         Escribe un mensaje para el grupo
                       </label>
@@ -2336,7 +2498,7 @@ export function RoomPage({
                         ref={chatInputRef}
                         id="chat-message-input"
                         name="message"
-                        rows={1}
+                        rows={2}
                         maxLength={MAX_MESSAGE_LENGTH}
                         value={draftMessage}
                         onChange={(e) => {
@@ -2346,16 +2508,15 @@ export function RoomPage({
                           notifyTypingActivity(Boolean(nextVal.trim()));
                         }}
                         onKeyDown={handleChatKeyDown}
-                        placeholder="Escribe un mensaje para el grupo..."
+                        placeholder="Escribe un mensaje para el grupo…"
                         aria-describedby="chat-input-hint"
                         disabled={sendingMessage}
-                        className="app-focus block max-h-28 min-h-[44px] w-full resize-y rounded-[11px] border-0 bg-transparent px-3.5 py-2.5 text-sm text-[#2D1D1B] placeholder:text-[#6E5550] disabled:opacity-60"
+                        className="app-focus block max-h-28 min-h-[44px] w-full resize-none rounded-[11px] border-0 bg-transparent px-3 py-2 text-sm text-[#2D1D1B] placeholder:text-[#70524F]"
                       />
                     </div>
 
-                    {/* Barra inferior del compositor: herramientas + contador + Enviar mensaje */}
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -2363,10 +2524,12 @@ export function RoomPage({
                             setEmojiPickerOpen(false);
                           }}
                           aria-expanded={resourcePopoverOpen}
-                          className="app-focus inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#EAE0D8] bg-[#FAF6F2] px-2.5 py-1.5 text-xs font-bold text-[#2D1D1B] transition hover:border-[#D32F2F]/40 hover:bg-[#FFF1EE] active:scale-[0.98]"
+                          aria-label="Añadir recurso al mensaje"
+                          title="Añadir recurso"
+                          className="app-focus inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#EFE3DD] bg-[#FAF4EE] px-2.5 py-1.5 text-xs font-bold text-[#2D1D1B] transition-colors hover:border-[#D6B9B1] hover:bg-[#F5EBE6]"
                         >
-                          <Icon name="plus" size={13} />
-                          <span>Añadir recurso</span>
+                          <Icon name="link" size={14} />
+                          <span className="hidden xl:inline">Recurso</span>
                         </button>
 
                         <button
@@ -2377,220 +2540,53 @@ export function RoomPage({
                           }}
                           aria-expanded={emojiPickerOpen}
                           aria-label="Insertar emoji"
-                          className="app-focus grid size-9 place-items-center rounded-lg border border-[#EAE0D8] bg-[#FAF6F2] text-[#402B29] transition hover:border-[#D32F2F]/40 hover:bg-[#FFF1EE] active:scale-[0.98]"
+                          title="Insertar emoji"
+                          className="app-focus grid size-[40px] place-items-center rounded-lg border border-[#EFE3DD] bg-[#FAF4EE] text-[#2D1D1B] transition-colors hover:border-[#D6B9B1] hover:bg-[#F5EBE6]"
                         >
                           <Icon name="smile" size={16} />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => insertIntoDraft("📝 Apunte: ")}
-                          className="app-focus hidden min-h-9 items-center gap-1 rounded-lg border border-[#EAE0D8] bg-[#FAF6F2] px-2.5 py-1.5 text-xs font-bold text-[#2D1D1B] transition hover:border-[#D32F2F]/40 hover:bg-[#FFF1EE] active:scale-[0.98] sm:inline-flex"
-                        >
-                          <Icon name="paperclip" size={13} />
-                          <span>Adjuntar apunte</span>
-                        </button>
                       </div>
 
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs font-semibold text-[#6E5550]">
-                          {draftMessage.trim().length} / {MAX_MESSAGE_LENGTH}
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-[#70524F]">
+                          {draftMessage.trim().length}/{MAX_MESSAGE_LENGTH}
                         </span>
-                        <Button
+                        {/* Botón Enviar mensaje: texto habilitado estrictamente blanco (#FFFFFF), nunca #2D1D1B */}
+                        <button
                           type="submit"
-                          variant="primary"
-                          disabled={
-                            !draftMessage.trim() ||
-                            sendingMessage ||
-                            connectionStatus !== "connected"
-                          }
-                          loading={sendingMessage}
-                          loadingText="Enviando..."
-                          aria-label="Enviar mensaje"
-                          className="min-h-10 rounded-xl bg-[#D32F2F] px-4 text-xs shadow-sm shadow-[#D32F2F]/25 transition-all hover:-translate-y-0.5 hover:bg-[#B91C1C] hover:shadow-md active:scale-[0.98]"
+                          disabled={sendDisabled}
+                          aria-busy={sendingMessage || undefined}
+                          className={`app-focus inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-[14px] leading-[20px] font-bold transition-colors ${
+                            sendDisabled
+                              ? "cursor-not-allowed border border-[#CBB1A9] bg-[#F4EBE7] text-[#70524F]"
+                              : "bg-[#D32F2F] text-[#FFFFFF] shadow-sm hover:bg-[#B91C1C]"
+                          }`}
                         >
-                          <Icon name="send" size={14} />
-                          <span>Enviar mensaje</span>
-                        </Button>
+                          {sendingMessage ? (
+                            <>
+                              <span
+                                className="room-av-spinner"
+                                aria-hidden="true"
+                              />
+                              <span>Enviando…</span>
+                            </>
+                          ) : (
+                            <>
+                              <Icon name="send" size={14} />
+                              <span>Enviar mensaje</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
 
                     <p
                       id="chat-input-hint"
-                      className="mt-1.5 text-[11px] font-medium text-[#6E5550]"
+                      className="mt-1.5 text-[11px] font-medium text-[#70524F]"
                     >
                       Enter para enviar · Shift+Enter para nueva línea
                     </p>
                   </form>
-                </div>
-              </section>
-
-              {/* COLUMNA DERECHA: Participantes (En línea + Desconectados siempre visibles) */}
-              <section
-                id="room-panel-participants"
-                aria-labelledby="participants-heading"
-                className={`${
-                  mobileTab === "participants" ? "flex" : "hidden"
-                } flex-col rounded-[22px] border border-[#EAE0D8] bg-white shadow-[0_6px_26px_-8px_rgba(45,29,27,0.08)] lg:col-span-3 lg:flex lg:min-h-[650px]`}
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-[#F2EAE4] px-5 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="grid size-8 place-items-center rounded-xl bg-[#FCECE8] text-[#C8322B]"
-                      aria-hidden="true"
-                    >
-                      <Icon name="users" size={16} />
-                    </span>
-                    <h2
-                      id="participants-heading"
-                      className="text-[15px] font-extrabold text-[#2D1D1B]"
-                    >
-                      Participantes
-                    </h2>
-                  </div>
-                  <span
-                    aria-label={`${onlineCount} activos de ${unifiedMembers.length} participantes`}
-                    className="inline-flex items-center rounded-full border border-[#B7E7CF] bg-[#E6F7EF] px-2.5 py-0.5 text-[11px] font-extrabold text-[#14533C]"
-                  >
-                    {onlineCount} {onlineCount === 1 ? "activo" : "activos"}
-                  </span>
-                </div>
-
-                <div className="flex flex-1 flex-col gap-4 p-4">
-                  <ul
-                    aria-label="Lista de participantes de la sala (en línea y desconectados)"
-                    className="space-y-2.5"
-                  >
-                    {unifiedMembers.map((member) => {
-                      const roleLabel = member.isHost
-                        ? "Anfitrión"
-                        : "Invitado";
-                      const subIdentity = member.isSelf
-                        ? `Tú · ${roleLabel}`
-                        : member.username
-                          ? `@${member.username} · ${roleLabel}`
-                          : roleLabel;
-
-                      return (
-                        <li
-                          key={member.uid}
-                          className={`animate-participant-in flex items-center gap-3 rounded-2xl border p-3 transition-all duration-200 ${
-                            member.isOnline
-                              ? "border-[#EAE0D8] bg-white shadow-sm hover:-translate-y-0.5 hover:border-[#D32F2F]/35 hover:shadow-md"
-                              : "border-[#EFE7E1] bg-[#FAF7F4]/90"
-                          }`}
-                        >
-                          <div className="relative shrink-0">
-                            <span
-                              className={`grid size-11 overflow-hidden place-items-center rounded-full text-sm font-extrabold text-[#ffffff] shadow-sm ${
-                                !member.isOnline
-                                  ? "bg-[#8A7C77]"
-                                  : member.isSelf
-                                    ? "bg-[#14533C] ring-2 ring-[#14533C]/20 ring-offset-2 ring-offset-white"
-                                    : "bg-[#D9736C] ring-2 ring-[#D9736C]/25 ring-offset-2 ring-offset-white"
-                              }`}
-                              aria-hidden="true"
-                            >
-                              <AvatarBadgeContent
-                                avatar={member.avatar}
-                                fallback={getInitials(member.fullName)}
-                              />
-                            </span>
-
-                            {/* Punto de estado: verde animado (En línea) o gris (Desconectado) */}
-                            <span
-                              className="absolute -bottom-0.5 -right-0.5 flex size-3.5 items-center justify-center"
-                              aria-hidden="true"
-                            >
-                              {member.isOnline && (
-                                <span className="animate-status-ping absolute inline-flex size-full rounded-full bg-[#16a34a]/70" />
-                              )}
-                              <span
-                                className={`relative block size-3 rounded-full border-2 border-white ${
-                                  member.isOnline
-                                    ? "bg-[#16a34a]"
-                                    : "bg-[#9CA3AF]"
-                                }`}
-                              />
-                            </span>
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className={`truncate text-sm font-extrabold ${
-                                member.isOnline
-                                  ? "text-[#2D1D1B]"
-                                  : "text-[#5C534F]"
-                              }`}
-                            >
-                              {member.fullName}
-                            </p>
-                            <p className="truncate text-xs font-medium text-[#6E5550]">
-                              {subIdentity}
-                            </p>
-                            <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-bold">
-                              {member.isTyping ? (
-                                <span className="inline-flex items-center gap-1 text-[#14533C]">
-                                  <span
-                                    className="size-1.5 animate-pulse rounded-full bg-[#16a34a]"
-                                    aria-hidden="true"
-                                  />
-                                  Escribiendo...
-                                </span>
-                              ) : member.isOnline ? (
-                                <span className="inline-flex items-center gap-1 text-[#14533C]">
-                                  <span
-                                    className="size-1.5 rounded-full bg-[#16a34a]"
-                                    aria-hidden="true"
-                                  />
-                                  En línea
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[#5C534F]">
-                                  <span
-                                    className="size-1.5 rounded-full bg-[#9CA3AF]"
-                                    aria-hidden="true"
-                                  />
-                                  Desconectado
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-
-                  {/* Tarjeta inferior cálida "¿Estudian solos?" (como en el diseño de referencia) */}
-                  <div className="mt-auto rounded-2xl border border-[#F0E3D9] bg-[#FBF4EE] p-4">
-                    <div className="mb-2 flex justify-end">
-                      <StudyPairIllustration />
-                    </div>
-                    <h3 className="text-sm font-extrabold text-[#2D1D1B]">
-                      ¿Estudian solos?
-                    </h3>
-                    <p className="mt-1 text-xs leading-relaxed text-[#6E5550]">
-                      Invita a tu equipo de{" "}
-                      <strong className="font-bold text-[#2D1D1B]">
-                        {room.name}
-                      </strong>
-                      . Comparte el ID{" "}
-                      <code className="font-mono font-extrabold text-[#2D1D1B]">
-                        {room.id}
-                      </code>{" "}
-                      o envía el enlace de invitación rápida.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyId()}
-                      className="app-focus mt-3 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E5D7CE] bg-white px-3 text-xs font-bold text-[#2D1D1B] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#2D1D1B]/35 hover:shadow active:scale-[0.98]"
-                    >
-                      <Icon name={copiedId ? "check" : "copy"} size={14} />
-                      <span>
-                        {copiedId ? "¡ID copiado!" : "Copiar ID de Sala"}
-                      </span>
-                    </button>
-                  </div>
                 </div>
               </section>
             </div>
@@ -2670,9 +2666,9 @@ export function RoomPage({
         onDismiss={() => setToastMessage("")}
       />
 
-      <footer className="border-t border-[#EFE5DE] py-3.5 text-center text-xs font-medium text-[#6E5550]">
+      <footer className="border-t border-[#EFE3DD] py-3 text-center text-xs font-medium text-[#70524F]">
         StudyRoom — Salón de Estudio Colaborativo en Tiempo Real · Accesibilidad
-        WCAG 2.2 AA · Conexión cifrada
+        WCAG 2.2 AA
       </footer>
     </div>
   );
