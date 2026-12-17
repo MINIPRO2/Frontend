@@ -48,10 +48,14 @@ export function ConfirmModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
 
   // Foco inicial al abrir y retorno exacto del foco al botón que abrió el modal al cerrar
   useEffect(() => {
     if (open) {
+      if (!wasOpenRef.current) {
+        previousActiveRef.current = document.activeElement as HTMLElement | null;
+      }
       wasOpenRef.current = true;
       const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
@@ -65,8 +69,13 @@ export function ConfirmModal({
 
     if (wasOpenRef.current) {
       wasOpenRef.current = false;
+      const fallbackTarget = previousActiveRef.current;
+      previousActiveRef.current = null;
       window.requestAnimationFrame(() => {
-        returnFocusToRef?.current?.focus();
+        const target = returnFocusToRef?.current || fallbackTarget;
+        if (target && target.isConnected) {
+          target.focus();
+        }
       });
     }
   }, [open, returnFocusToRef]);
