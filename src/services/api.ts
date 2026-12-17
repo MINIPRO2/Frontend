@@ -6,10 +6,12 @@ import {
 } from '../types/auth';
 import {
   ApiDeleteRoomResponse,
+  ApiIceServersResponse,
   ApiRoomMessagesResponse,
   ApiRoomResponse,
   ApiRoomsListResponse,
 } from '../types/room';
+import { REALTIME_BASE_URL } from './realtime';
 
 const PRODUCTION_RENDER_API_URL = 'https://studyroom-backend-api.onrender.com';
 
@@ -597,6 +599,46 @@ export async function fetchRoomMessagesApi(
   }
 
   return payload;
+}
+
+export async function fetchIceServersApi(
+  idToken: string
+): Promise<RTCIceServer[]> {
+  const headers: HeadersInit = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${idToken}`,
+  };
+
+  const candidates = [
+    `${REALTIME_BASE_URL}/api/ice-servers`,
+    `${API_BASE_URL}/api/ice-servers`,
+  ];
+
+  for (const url of candidates) {
+    try {
+      const response = await fetchWithTimeout(
+        url,
+        { method: 'GET', headers },
+        8000
+      );
+      if (!response.ok) continue;
+      const payload = await parseJsonResponse<ApiIceServersResponse>(response);
+      if (
+        payload.ok &&
+        Array.isArray(payload.iceServers) &&
+        payload.iceServers.length > 0
+      ) {
+        return payload.iceServers;
+      }
+    } catch {
+      // Intenta el siguiente endpoint disponible
+    }
+  }
+
+  return [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ];
 }
 
 export async function registerViaBackendAuthApi(input: {

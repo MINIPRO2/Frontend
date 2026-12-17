@@ -1,5 +1,11 @@
 import { io, Socket } from 'socket.io-client';
-import { ChatMessage, PinnedMessage, RoomParticipant } from '../types/room';
+import {
+  ChatMessage,
+  PinnedMessage,
+  RoomAvDevices,
+  RoomParticipant,
+  RoomParticipantRole,
+} from '../types/room';
 
 const PRODUCTION_RENDER_REALTIME_URL =
   'https://studyroom-backend-realtime.onrender.com';
@@ -39,14 +45,51 @@ export interface RoomParticipantsEvent {
 export interface RoomUserPresenceEvent {
   roomId: string;
   socketId: string;
+  userId?: string;
   uid: string;
   username?: string | null;
   name?: string | null;
   avatar?: string | null;
   picture?: string | null;
   displayName: string;
+  role?: RoomParticipantRole;
+  isHost?: boolean;
+  devices?: RoomAvDevices;
   joinedAt?: string;
   leftAt?: string;
+}
+
+export interface RoomAvStateChangeEvent {
+  roomId: string;
+  socketId: string;
+  userId?: string;
+  uid: string;
+  username?: string | null;
+  name?: string | null;
+  displayName?: string;
+  devices: RoomAvDevices;
+  updatedAt?: string;
+}
+
+export interface WebRtcOfferEvent {
+  from: string;
+  fromUserId?: string;
+  roomId?: string;
+  offer: RTCSessionDescriptionInit;
+}
+
+export interface WebRtcAnswerEvent {
+  from: string;
+  fromUserId?: string;
+  roomId?: string;
+  answer: RTCSessionDescriptionInit;
+}
+
+export interface WebRtcIceCandidateEvent {
+  from: string;
+  fromUserId?: string;
+  roomId?: string;
+  candidate: RTCIceCandidateInit;
 }
 
 export interface RoomUpdatedEvent {
@@ -83,15 +126,27 @@ export interface RoomActionAck {
   roomId?: string;
   error?: string;
   participants?: RoomParticipant[];
+  iceServers?: RTCIceServer[];
+  devices?: RoomAvDevices;
   message?: ChatMessage;
 }
 
+export interface WebRtcSignalingHandlers {
+  onOffer?: (payload: WebRtcOfferEvent) => void;
+  onAnswer?: (payload: WebRtcAnswerEvent) => void;
+  onIceCandidate?: (payload: WebRtcIceCandidateEvent) => void;
+  onAvStateChange?: (payload: RoomAvStateChangeEvent) => void;
+}
+
 export interface RoomRealtimeCallbacks {
+  onConnected?: (socketId: string) => void;
   onStatusChange?: (status: SocketConnectionStatus, detail?: string) => void;
   onRejoined?: (roomId: string) => void;
+  onIceServers?: (iceServers: RTCIceServer[]) => void;
   onParticipants?: (payload: RoomParticipantsEvent) => void;
   onUserJoined?: (payload: RoomUserPresenceEvent) => void;
   onUserLeft?: (payload: RoomUserPresenceEvent) => void;
+  onAvStateChange?: (payload: RoomAvStateChangeEvent) => void;
   onChatMessage?: (message: ChatMessage) => void;
   onTyping?: (payload: ChatTypingEvent) => void;
   onPinnedUpdated?: (payload: RoomPinnedUpdatedEvent) => void;
@@ -102,7 +157,9 @@ export interface RoomRealtimeCallbacks {
 
 export interface RoomRealtimeClient {
   socket: Socket;
+  getSocketId: () => string | null;
   updateToken: (nextToken: string) => void;
+  setWebRtcHandlers: (handlers: WebRtcSignalingHandlers | null) => void;
   joinRoom: (
     roomId: string,
     displayName?: string,
@@ -119,25 +176,44 @@ export interface RoomRealtimeClient {
     message: { id: string; content: string; senderUsername?: string | null } | null,
     ack?: (res: RoomActionAck) => void
   ) => void;
+  sendAvStateChange: (roomId: string, devices: RoomAvDevices) => void;
+  sendWebRtcOffer: (payload: {
+    roomId: string;
+    to: string;
+    offer: RTCSessionDescriptionInit;
+  }) => void;
+  sendWebRtcAnswer: (payload: {
+    roomId: string;
+    to: string;
+    answer: RTCSessionDescriptionInit;
+  }) => void;
+  sendWebRtcIceCandidate: (payload: {
+    roomId: string;
+    to: string;
+    candidate: RTCIceCandidateInit;
+  }) => void;
   disconnect: () => void;
 }
 
 /**
- * Crea un cliente Socket.IO autenticado con reconexión automática.
- * Si el usuario sigue en una sala (/salas/:id), reemite `join-room`
- * automáticamente cada vez que el socket se reconecta.
+ * Crea un cliente Socket.IO autenticado con reconexión automática,
+ * presencia AV y señalización WebRTC real (TS-02, TS-03, US-09, US-12, US-13).
  */
 export function createRoomRealtimeClient(params: {
   token: string;
   roomId: string;
   displayName?: string;
+  role?: RoomParticipantRole;
+  getCurrentDevices?: () => RoomAvDevices;
   callbacks?: RoomRealtimeCallbacks;
 }): RoomRealtimeClient {
   const callbacks = params.callbacks || {};
   let activeRoomId: string | null = params.roomId.trim() || null;
   let activeDisplayName: string | undefined = params.displayName;
+  const activeRole: RoomParticipantRole | undefined = params.role;
   let hasJoinedOnce = false;
   let manuallyClosed = false;
+  let webrtcHandlers: WebRtcSignalingHandlers | null = null;
 
   const socket: Socket = io(REALTIME_BASE_URL, {
     auth: { token: params.token },
@@ -155,11 +231,24 @@ export function createRoomRealtimeClient(params: {
   ) => {
     if (!activeRoomId || !socket.connected) return;
     const targetRoomId = activeRoomId;
+    const devices = params.getCurrentDevices?.() || {
+      audio: false,
+      video: false,
+    };
+
     socket.emit(
       'join-room',
-      { roomId: targetRoomId, displayName: activeDisplayName },
+      {
+        roomId: targetRoomId,
+        displayName: activeDisplayName,
+        role: activeRole,
+        devices,
+      },
       (res?: RoomActionAck) => {
         if (res?.ok) {
+          if (Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+            callbacks.onIceServers?.(res.iceServers);
+          }
           if (Array.isArray(res.participants)) {
             callbacks.onParticipants?.({
               roomId: targetRoomId,
@@ -182,6 +271,9 @@ export function createRoomRealtimeClient(params: {
 
   socket.on('connect', () => {
     const isReconnect = hasJoinedOnce;
+    if (socket.id) {
+      callbacks.onConnected?.(socket.id);
+    }
     callbacks.onStatusChange?.('connected');
     if (activeRoomId) {
       emitJoinActiveRoom(undefined, isReconnect);
@@ -209,7 +301,8 @@ export function createRoomRealtimeClient(params: {
 
   socket.on('connect_error', (err) => {
     if (manuallyClosed) return;
-    const msg = err?.message || 'Error de conexión con el servidor en tiempo real.';
+    const msg =
+      err?.message || 'Error de conexión con el servidor en tiempo real.';
     if (msg.startsWith('UNAUTHORIZED')) {
       callbacks.onStatusChange?.('disconnected', msg);
     } else {
@@ -227,6 +320,23 @@ export function createRoomRealtimeClient(params: {
 
   socket.on('room:user-left', (payload: RoomUserPresenceEvent) => {
     callbacks.onUserLeft?.(payload);
+  });
+
+  socket.on('room:av-state-change', (payload: RoomAvStateChangeEvent) => {
+    callbacks.onAvStateChange?.(payload);
+    webrtcHandlers?.onAvStateChange?.(payload);
+  });
+
+  socket.on('webrtc:offer', (payload: WebRtcOfferEvent) => {
+    webrtcHandlers?.onOffer?.(payload);
+  });
+
+  socket.on('webrtc:answer', (payload: WebRtcAnswerEvent) => {
+    webrtcHandlers?.onAnswer?.(payload);
+  });
+
+  socket.on('webrtc:ice-candidate', (payload: WebRtcIceCandidateEvent) => {
+    webrtcHandlers?.onIceCandidate?.(payload);
   });
 
   socket.on('chat:message', (message: ChatMessage) => {
@@ -270,8 +380,14 @@ export function createRoomRealtimeClient(params: {
 
   return {
     socket,
+    getSocketId() {
+      return socket.id || null;
+    },
     updateToken(nextToken: string) {
       socket.auth = { token: nextToken };
+    },
+    setWebRtcHandlers(handlers) {
+      webrtcHandlers = handlers;
     },
     joinRoom(roomId, displayName, ack) {
       activeRoomId = roomId.trim() || null;
@@ -298,7 +414,8 @@ export function createRoomRealtimeClient(params: {
       if (!socket.connected) {
         ack?.({
           ok: false,
-          error: 'No hay conexión activa con la sala. Esperando reconexión...',
+          error:
+            'No hay conexión activa con la sala. Esperando reconexión...',
         });
         return;
       }
@@ -318,12 +435,37 @@ export function createRoomRealtimeClient(params: {
         });
         return;
       }
-      socket.emit('room:pin-message', { roomId, message }, (res?: RoomActionAck) => {
-        if (ack && res) ack(res);
+      socket.emit(
+        'room:pin-message',
+        { roomId, message },
+        (res?: RoomActionAck) => {
+          if (ack && res) ack(res);
+        }
+      );
+    },
+    sendAvStateChange(roomId, devices) {
+      if (!socket.connected) return;
+      socket.emit('room:av-state-change', {
+        roomId,
+        audio: Boolean(devices.audio),
+        video: Boolean(devices.video),
       });
+    },
+    sendWebRtcOffer(payload) {
+      if (!socket.connected) return;
+      socket.emit('webrtc:offer', payload);
+    },
+    sendWebRtcAnswer(payload) {
+      if (!socket.connected) return;
+      socket.emit('webrtc:answer', payload);
+    },
+    sendWebRtcIceCandidate(payload) {
+      if (!socket.connected) return;
+      socket.emit('webrtc:ice-candidate', payload);
     },
     disconnect() {
       manuallyClosed = true;
+      webrtcHandlers = null;
       if (typeof window !== 'undefined') {
         window.removeEventListener('pagehide', handlePageUnload);
         window.removeEventListener('beforeunload', handlePageUnload);
