@@ -40,14 +40,34 @@ export interface ChatMessage {
   authorDeleted?: boolean;
 }
 
+export interface RoomAvDevices {
+  audio: boolean;
+  video: boolean;
+}
+
+export type RoomParticipantRole = 'Anfitrión' | 'Invitado';
+
+export type RemotePeerConnectionStatus = 'connecting' | 'connected' | 'failed';
+
 export interface RoomParticipant {
   socketId: string;
+  userId?: string;
   uid: string;
   username: string | null;
   name: string | null;
   displayName: string;
   avatar: string | null;
   picture: string | null;
+  role?: RoomParticipantRole;
+  isHost?: boolean;
+  devices?: RoomAvDevices;
+}
+
+export interface ApiIceServersResponse {
+  ok: boolean;
+  iceServers?: RTCIceServer[];
+  hasTurn?: boolean;
+  error?: string;
 }
 
 export interface ApiRoomResponse {
