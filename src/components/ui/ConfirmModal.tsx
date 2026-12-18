@@ -174,7 +174,7 @@ export function ConfirmModal({
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span
-              className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-red-100 text-[#D92323]"
+              className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-xl bg-red-100 text-[#DC2626]"
               aria-hidden="true"
             >
               <Icon name="alertCircle" size={22} />

@@ -63,12 +63,15 @@ export function PostLoginHeader({
     headerClassName ||
     "border-[#EFE5DE] bg-[#FFFDFB]/95 backdrop-blur-xl";
   const resolvedContainerClass =
-    containerClassName || "max-w-7xl px-3 sm:px-6 lg:px-8";
+    containerClassName ||
+    (currentPath === "/salas"
+      ? "w-full max-w-none px-3 lg:px-4"
+      : "max-w-7xl px-3 sm:px-6 lg:px-8");
 
   return (
     <>
       <header
-        className={`sticky top-0 z-30 border-b ${resolvedHeaderClass}`}
+        className={`sticky top-0 z-30 shrink-0 border-b ${resolvedHeaderClass}`}
       >
         <div
           className={`mx-auto flex h-[68px] items-center justify-between gap-2 sm:gap-4 ${resolvedContainerClass}`}
@@ -224,7 +227,7 @@ export function PostLoginHeader({
                       setMenuOpen(false);
                       setLogoutModalOpen(true);
                     }}
-                    className="app-focus mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-bold text-red-700 transition hover:bg-red-50 hover:text-red-800"
+                    className="app-focus mt-1.5 flex w-full items-center gap-3 rounded-xl border border-[#DC2626] bg-[#DC2626] px-3 py-2.5 text-left text-sm font-bold text-[#FFFFFF] shadow-sm transition-colors hover:border-[#B91C1C] hover:bg-[#B91C1C]"
                   >
                     <Icon name="logout" size={17} /> Cerrar sesión
                   </button>

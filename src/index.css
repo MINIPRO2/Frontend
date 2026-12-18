@@ -232,15 +232,19 @@
   color: #2d1d1b;
 }
 
-.room-camera-off-surface {
-  background: radial-gradient(circle at 50% 42%, #faf1eb 0%, #eed7cd 100%);
+@media (min-width: 1024px) {
+  html.room-desktop-lock,
+  body.room-desktop-lock,
+  body.room-desktop-lock > #root {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
 }
 
-.room-participants-grid-multi {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  gap: 12px;
-  align-items: start;
+.room-camera-off-surface {
+  background: radial-gradient(circle at 50% 42%, #faf1eb 0%, #eed7cd 100%);
 }
 
 @keyframes roomAvSpin {

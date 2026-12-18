@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSpeakingDetector } from "../../hooks/useSpeakingDetector";
 import {
   RemotePeerConnectionStatus,
   RoomAvDevices,
@@ -27,6 +28,7 @@ export interface ParticipantVideoCardProps {
   connectionStatus?: RemotePeerConnectionStatus;
   remoteVolume: number;
   remoteAudioMuted: boolean;
+  compact?: boolean;
 }
 
 function getInitials(label: string): string {
@@ -46,6 +48,7 @@ export function ParticipantVideoCard({
   connectionStatus,
   remoteVolume,
   remoteAudioMuted,
+  compact = false,
 }: ParticipantVideoCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -53,6 +56,10 @@ export function ParticipantVideoCard({
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
 
   const shouldShowVideo = Boolean(participant.devices.video && videoStream);
+  const isSpeaking = useSpeakingDetector(
+    audioStream,
+    participant.devices.audio
+  );
 
   // Reinicia transición de video cada vez que se apaga la cámara o cambia el stream
   useEffect(() => {
@@ -172,17 +179,32 @@ export function ParticipantVideoCard({
   return (
     <li
       aria-label={accessibleCardLabel}
-      className="overflow-hidden rounded-[16px] border border-[#EFE3DD] bg-[#FFFDFB] shadow-sm transition-colors hover:border-[#D6B9B1]"
+      data-speaking={isSpeaking ? "true" : "false"}
+      className={`flex h-full w-full min-w-0 min-h-0 flex-col overflow-hidden rounded-[16px] border-2 bg-[#FFFDFB] transition-[border-color,box-shadow] duration-150 ${
+        isSpeaking
+          ? "border-[#FF2E2E] shadow-[0_0_16px_rgba(255,46,46,0.75)]"
+          : "border-[#EFE3DD] shadow-sm hover:border-[#D6B9B1]"
+      }`}
     >
-      {/* Área 16:9 EXCLUSIVA para video/avatar (nunca engloba los metadatos) */}
-      <div className="room-camera-off-surface relative aspect-video w-full overflow-hidden">
+      {/* Área exclusiva para video/avatar: llena el 100% de la altura restante de la celda */}
+      <div
+        className={`room-camera-off-surface relative flex-1 w-full h-full overflow-hidden lg:min-h-0 ${
+          compact
+            ? "min-h-[132px] sm:min-h-[168px]"
+            : "min-h-[176px] sm:min-h-[210px]"
+        }`}
+      >
         {/* Superficie de cámara apagada con avatar centrado */}
         <div
-          className="absolute inset-0 flex items-center justify-center p-4"
+          className="absolute inset-0 flex items-center justify-center p-3"
           aria-hidden="true"
         >
           <span
-            className={`grid size-16 overflow-hidden place-items-center rounded-full text-lg font-extrabold shadow-sm ring-4 ring-white/60 sm:size-[72px] sm:text-xl ${
+            className={`grid place-items-center overflow-hidden rounded-full font-extrabold shadow-sm ring-4 ring-white/60 ${
+              compact
+                ? "size-12 text-base sm:size-14 sm:text-lg"
+                : "size-16 text-lg sm:size-[72px] sm:text-xl"
+            } ${
               participant.isSelf
                 ? "bg-[#134E4A] text-[#FFFFFF]"
                 : "bg-[#FFFFFF] text-[#553B38]"
@@ -195,7 +217,7 @@ export function ParticipantVideoCard({
           </span>
         </div>
 
-        {/* Video en vivo: fondo #2D1D1B, opacidad 0% -> 100% (150ms motion-safe), object-contain, scaleX(-1) solo propio */}
+        {/* Video en vivo: fondo #2D1D1B, opacidad 0% -> 100% (150ms motion-safe), object-cover, scaleX(-1) solo propio */}
         {shouldShowVideo && (
           <div
             className={`absolute inset-0 bg-[#2D1D1B] motion-safe:transition-opacity motion-safe:duration-150 ${
@@ -229,7 +251,7 @@ export function ParticipantVideoCard({
                   setIsVideoPlaying(true);
                 }
               }}
-              className="h-full w-full bg-[#2D1D1B] object-contain"
+              className="absolute inset-0 h-full w-full bg-[#2D1D1B] object-cover"
               style={
                 participant.isSelf
                   ? { transform: "scaleX(-1)" }
@@ -242,6 +264,22 @@ export function ParticipantVideoCard({
         {/* Audio remoto independiente del elemento <video> (WCAG / autoplay) */}
         {!participant.isSelf && (
           <audio ref={audioRef} autoPlay playsInline className="sr-only" />
+        )}
+
+        {/* Estado de conexión P2P superpuesto sin alterar la altura de la tarjeta */}
+        {!participant.isSelf && connectionStatus === "connecting" && (
+          <p className="absolute left-2.5 top-2.5 z-10 max-w-[calc(100%-20px)] truncate rounded-full border border-[#EFE3DD] bg-[#FFFDFB]/95 px-2.5 py-1 text-[11px] leading-[14px] font-bold text-[#70524F] shadow-sm backdrop-blur-sm">
+            Conectando audio y video…
+          </p>
+        )}
+
+        {!participant.isSelf && connectionStatus === "failed" && (
+          <p
+            role="alert"
+            className="absolute inset-x-2.5 top-2.5 z-10 rounded-xl border border-[#E6B6AD] bg-[#FFF1EE]/95 px-2.5 py-1.5 text-[11px] leading-[15px] font-semibold text-[#991B1B] shadow-sm backdrop-blur-sm"
+          >
+            Sin conexión de audio y video. Recarga la sala o sigue en el chat.
+          </p>
         )}
 
         {/* Botón de desbloqueo si el navegador bloqueó la reproducción automática de audio */}
@@ -258,58 +296,101 @@ export function ParticipantVideoCard({
         )}
       </div>
 
-      {/* Metadatos del participante (padding 14px, gap 6px) */}
-      <div className="flex flex-col gap-[6px] p-[14px]">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="min-w-0 truncate text-[14px] leading-[19.25px] font-extrabold text-[#2D1D1B]">
-            {participant.name}
-          </p>
-          <span className="shrink-0 text-[14px] leading-[19.25px] font-normal text-[#70524F]">
-            {roleLine}
-          </span>
+      {/* Metadatos del participante (shrink-0 en la parte inferior) */}
+      {compact ? (
+        <div className="shrink-0 border-t border-[#EFE3DD]/70 bg-[#FFFDFB] px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] leading-[16px] font-extrabold text-[#2D1D1B]">
+                {participant.name}
+              </p>
+              <p className="truncate text-[11px] leading-[14px] font-medium text-[#70524F]">
+                {roleLine}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <span
+                title={micStatusText}
+                className={`inline-flex size-6 items-center justify-center rounded-full ${
+                  participant.devices.audio
+                    ? "bg-[#E9F7EE] text-[#176044]"
+                    : "bg-[#F5EBE6] text-[#553B38]"
+                }`}
+              >
+                <RoomDeviceIcon
+                  kind="audio"
+                  enabled={participant.devices.audio}
+                  size={14}
+                />
+                <span className="sr-only">{micStatusText}</span>
+              </span>
+
+              <span
+                title={camStatusText}
+                className={`inline-flex size-6 items-center justify-center rounded-full ${
+                  participant.devices.video
+                    ? "bg-[#E9F7EE] text-[#176044]"
+                    : "bg-[#F5EBE6] text-[#553B38]"
+                }`}
+              >
+                <RoomDeviceIcon
+                  kind="video"
+                  enabled={participant.devices.video}
+                  size={14}
+                />
+                <span className="sr-only">{camStatusText}</span>
+              </span>
+            </div>
+          </div>
         </div>
+      ) : (
+        <div className="shrink-0 border-t border-[#EFE3DD]/70 bg-[#FFFDFB] px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <p className="min-w-0 truncate text-[13px] leading-[18px] font-extrabold text-[#2D1D1B] sm:text-[14px] sm:leading-[19.25px]">
+                {participant.name}
+              </p>
+              <span className="shrink-0 text-[12px] leading-[16.5px] font-medium text-[#70524F] sm:text-[13px]">
+                {roleLine}
+              </span>
+            </div>
 
-        {/* Badges de estado AV */}
-        <div className="flex flex-wrap items-center gap-[6px]">
-          <span
-            className={`inline-flex items-center gap-[6px] rounded-full px-[8px] py-[4px] text-[12px] leading-[16.5px] font-bold ${
-              participant.devices.audio
-                ? "bg-[#E9F7EE] text-[#176044]"
-                : "bg-[#F5EBE6] text-[#553B38]"
-            }`}
-          >
-            <RoomDeviceIcon kind="audio" enabled={participant.devices.audio} />
-            <span>{micStatusText}</span>
-          </span>
+            {/* Badges de estado AV */}
+            <div className="flex flex-wrap items-center gap-[6px]">
+              <span
+                className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] leading-[15px] font-bold sm:text-[12px] sm:leading-[16px] ${
+                  participant.devices.audio
+                    ? "bg-[#E9F7EE] text-[#176044]"
+                    : "bg-[#F5EBE6] text-[#553B38]"
+                }`}
+              >
+                <RoomDeviceIcon
+                  kind="audio"
+                  enabled={participant.devices.audio}
+                  size={14}
+                />
+                <span>{micStatusText}</span>
+              </span>
 
-          <span
-            className={`inline-flex items-center gap-[6px] rounded-full px-[8px] py-[4px] text-[12px] leading-[16.5px] font-bold ${
-              participant.devices.video
-                ? "bg-[#E9F7EE] text-[#176044]"
-                : "bg-[#F5EBE6] text-[#553B38]"
-            }`}
-          >
-            <RoomDeviceIcon kind="video" enabled={participant.devices.video} />
-            <span>{camStatusText}</span>
-          </span>
+              <span
+                className={`inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] leading-[15px] font-bold sm:text-[12px] sm:leading-[16px] ${
+                  participant.devices.video
+                    ? "bg-[#E9F7EE] text-[#176044]"
+                    : "bg-[#F5EBE6] text-[#553B38]"
+                }`}
+              >
+                <RoomDeviceIcon
+                  kind="video"
+                  enabled={participant.devices.video}
+                  size={14}
+                />
+                <span>{camStatusText}</span>
+              </span>
+            </div>
+          </div>
         </div>
-
-        {/* Estado de conexión P2P para participantes remotos */}
-        {!participant.isSelf && connectionStatus === "connecting" && (
-          <p className="text-[12px] leading-[16.5px] font-medium text-[#70524F]">
-            Conectando audio y video…
-          </p>
-        )}
-
-        {!participant.isSelf && connectionStatus === "failed" && (
-          <p
-            role="alert"
-            className="text-[12px] leading-[16.5px] font-semibold text-[#991B1B]"
-          >
-            Sin conexión de audio y video. Recarga la sala o sigue en el chat.
-          </p>
-        )}
-      </div>
+      )}
     </li>
   );
 }

@@ -1081,7 +1081,7 @@ export function ProfilePage({
                   type="button"
                   disabled={saving || deletingAccount}
                   onClick={handleOpenDeleteModal}
-                  className="app-focus btn-danger-solid inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 rounded-xl bg-[#D92323] px-5 text-sm font-bold text-white shadow-lg shadow-red-950/20 transition hover:bg-[#B91C1C] active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                  className="app-focus btn-danger-solid inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 rounded-xl border border-[#DC2626] bg-[#DC2626] px-5 text-sm font-bold text-[#FFFFFF] shadow-lg shadow-red-950/20 transition-colors hover:border-[#B91C1C] hover:bg-[#B91C1C] active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                 >
                   <Icon name="trash" size={17} />
                   Eliminar cuenta
@@ -1132,7 +1132,7 @@ export function ProfilePage({
           requiresRecentLogin ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="danger"
               disabled={deletingAccount}
               onClick={() => {
                 setDeleteModalOpen(false);

@@ -36,7 +36,7 @@ export function Button({
     secondary:
       "min-h-12 rounded-xl border border-slate-600 bg-white px-4 text-sm text-slate-100 shadow-sm hover:border-slate-500 hover:bg-slate-900 disabled:opacity-60",
     danger:
-      "btn-danger-solid min-h-12 rounded-xl bg-[#D92323] px-5 text-sm text-white shadow-lg shadow-red-950/20 hover:bg-[#B91C1C] disabled:bg-[#D92323] disabled:opacity-75",
+      "btn-danger-solid min-h-12 rounded-xl border border-[#DC2626] bg-[#DC2626] px-5 text-sm text-[#FFFFFF] shadow-lg shadow-red-950/20 hover:border-[#B91C1C] hover:bg-[#B91C1C] disabled:border-[#DC2626] disabled:bg-[#DC2626] disabled:opacity-75",
     dangerOutline:
       "min-h-11 rounded-xl border border-red-300 bg-white px-4 text-sm text-red-700 shadow-sm hover:border-red-400 hover:bg-red-50 disabled:opacity-60",
     link: "rounded text-xs font-bold text-indigo-300 underline decoration-indigo-300/60 underline-offset-4 hover:text-indigo-400 hover:decoration-indigo-400 disabled:opacity-60",

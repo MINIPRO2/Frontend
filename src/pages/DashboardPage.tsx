@@ -493,9 +493,9 @@ export function DashboardPage({
                 <Icon name="user" size={17} /> Mi Perfil
               </Button>
               <Button
-                variant="dangerOutline"
+                variant="danger"
                 onClick={onLogout}
-                className="w-full shrink-0 sm:w-auto"
+                className="min-h-11 w-full shrink-0 sm:w-auto"
               >
                 <Icon name="logout" size={17} /> Cerrar sesión
               </Button>
@@ -601,7 +601,7 @@ export function DashboardPage({
               ref={headerCreateBtnRef}
               type="button"
               onClick={() => openCreateModal(headerCreateBtnRef.current)}
-              className="app-focus btn-danger-solid inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#D92323] px-5 text-sm font-bold text-white shadow-lg shadow-red-950/20 transition hover:bg-[#B91C1C] active:scale-[.99] sm:w-auto"
+              className="app-focus btn-danger-solid inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#DC2626] bg-[#DC2626] px-5 text-sm font-bold text-[#FFFFFF] shadow-lg shadow-red-950/20 transition-colors hover:border-[#B91C1C] hover:bg-[#B91C1C] active:scale-[.99] sm:w-auto"
             >
               <Icon name="plus" size={18} />
               Crear sala
@@ -691,7 +691,7 @@ export function DashboardPage({
                   ref={emptyCreateBtnRef}
                   type="button"
                   onClick={() => openCreateModal(emptyCreateBtnRef.current)}
-                  className="app-focus btn-danger-solid inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#D92323] px-6 text-sm font-bold text-white shadow-lg shadow-red-950/20 transition hover:bg-[#B91C1C] active:scale-[.99]"
+                  className="app-focus btn-danger-solid inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#DC2626] bg-[#DC2626] px-6 text-sm font-bold text-[#FFFFFF] shadow-lg shadow-red-950/20 transition-colors hover:border-[#B91C1C] hover:bg-[#B91C1C] active:scale-[.99]"
                 >
                   <Icon name="plus" size={18} />
                   Crear sala
@@ -802,12 +802,12 @@ export function DashboardPage({
                           </Button>
                           <Button
                             type="button"
-                            variant="dangerOutline"
+                            variant="danger"
                             onClick={(e) =>
                               handleOpenDeleteModal(room, e.currentTarget)
                             }
                             aria-label={`Eliminar sala ${room.name}`}
-                            className="min-h-10 flex-1 px-3 text-xs"
+                            className="min-h-10 flex-1 px-3 text-xs shadow-sm"
                           >
                             <Icon name="trash" size={14} />
                             <span>Eliminar</span>

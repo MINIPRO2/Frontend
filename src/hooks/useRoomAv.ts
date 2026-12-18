@@ -38,6 +38,7 @@ export interface UseRoomAvResult {
   pendingNotice: string | null;
   mediaError: string | null;
   clearMediaError: () => void;
+  localAudioStream: MediaStream | null;
   localVideoStream: MediaStream | null;
   remotePeers: Record<string, RemotePeerMediaState>;
   toggleDevice: (kind: AvDeviceKind) => Promise<void>;
@@ -160,6 +161,9 @@ export function useRoomAv({
   });
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [localAudioStream, setLocalAudioStream] = useState<MediaStream | null>(
+    null
+  );
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(
     null
   );
@@ -274,6 +278,9 @@ export function useRoomAv({
         // Ignora si la pista ya estaba detenida
       }
     }
+    if (kind === "audio" && mountedRef.current) {
+      setLocalAudioStream(null);
+    }
     if (kind === "video" && mountedRef.current) {
       setLocalVideoStream(null);
     }
@@ -289,6 +296,7 @@ export function useRoomAv({
       setDevices({ audio: false, video: false });
       setPending({ audio: false, video: false });
       setPendingNotice(null);
+      setLocalAudioStream(null);
       setLocalVideoStream(null);
     }
   }, [closeAllPeers, stopLocalTrack]);
@@ -1004,6 +1012,7 @@ export function useRoomAv({
 
         if (kind === "audio") {
           localAudioTrackRef.current = track;
+          setLocalAudioStream(new MediaStream([track]));
         } else {
           localVideoTrackRef.current = track;
           setLocalVideoStream(new MediaStream([track]));
@@ -1087,6 +1096,7 @@ export function useRoomAv({
     pendingNotice,
     mediaError,
     clearMediaError,
+    localAudioStream,
     localVideoStream,
     remotePeers,
     toggleDevice,
